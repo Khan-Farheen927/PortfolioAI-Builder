@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .bg { fill: #ffffff; }
+    .ring { stroke: #e3e8ef; }
+    .glyph { fill: #111827; }
+    .dot { fill: #2563eb; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0b1120; }
+      .ring { stroke: #202c44; }
+      .glyph { fill: #eef2f8; }
+      .dot { fill: #7ea6ff; }
+    }
+  </style>
+  <rect class="bg" width="64" height="64" rx="12" />
+  <rect class="ring" x="0.75" y="0.75" width="62.5" height="62.5" rx="11.25" stroke-width="1.5" />
+  <path class="glyph" d="M21 47V17h12.4c6.7 0 11 3.7 11 9.7s-4.4 9.8-11.2 9.8h-5V47H21Zm7.2-16.2h4.1c3 0 4.8-1.4 4.8-3.9s-1.8-3.9-4.8-3.9h-4.1v7.8Z" />
+  <circle class="dot" cx="47.5" cy="42.5" r="3.5" />
+</svg>
