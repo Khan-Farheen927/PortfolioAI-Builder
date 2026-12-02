@@ -2,14 +2,21 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Check,
   Clock,
   Eye,
   ExternalLink,
+  FolderOpen,
   Globe2,
+  GripVertical,
+  ImagePlus,
+  Images,
   Loader2,
   Pencil,
+  RefreshCw,
   Save,
   Send,
   Sparkles,
@@ -19,10 +26,13 @@ import {
 import { Alert, Button, Field, Select, TextArea, TextInput } from '../components/ui/Primitives.jsx';
 import { SmartImage } from '../components/ui/Kit.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
+import { MediaLibraryModal } from '../components/media/MediaLibraryModal.jsx';
+import { ImageLightbox } from '../components/ui/ImageLightbox.jsx';
 import Markdown, { estimateReadingTime } from '../utils/markdown.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { blogService } from '../services/blogService.js';
 import { portfolioService, aiService } from '../services/portfolioService.js';
+import { uploadService } from '../services/uploadService.js';
 import useAiStatus from '../hooks/useAiStatus.js';
 import { formatRelative } from '../utils/format.js';
 
@@ -34,11 +44,16 @@ const slugify = (value = '') =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 80);
 
+const makeSvgPreset = (bg1, bg2, accent, label) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="800" height="500" fill="url(#g)"/><circle cx="650" cy="110" r="180" fill="${accent}" opacity="0.22"/><rect x="64" y="72" width="672" height="356" rx="22" fill="#14151F" stroke="${accent}" stroke-opacity="0.45" stroke-width="2"/><rect x="104" y="126" width="160" height="18" rx="9" fill="${accent}" opacity="0.85"/><rect x="104" y="168" width="420" height="28" rx="8" fill="#FFFFFF" opacity="0.9"/><rect x="104" y="214" width="340" height="16" rx="6" fill="#A1A1AA" opacity="0.7"/><text x="104" y="368" fill="#C084FC" font-family="Inter,sans-serif" font-size="20" font-weight="600">${label}</text></svg>`
+  )}`;
+
 const COVER_SUGGESTIONS = [
-  'https://images.unsplash.com/photo-1499750310107-5fef28a66643?auto=format&fit=crop&w=1200&q=70',
-  'https://images.unsplash.com/photo-1517180102446-f3ece451e9d8?auto=format&fit=crop&w=1200&q=70',
-  'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=1200&q=70',
-  'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=70',
+  makeSvgPreset('#08090F', '#1E1035', '#9333EA', 'ENGINEERING ARCHITECTURE'),
+  makeSvgPreset('#0B0F1A', '#172554', '#6366F1', 'SYSTEM DESIGN NOTES'),
+  makeSvgPreset('#0D0E16', '#2E1065', '#A855F7', 'FRONTEND UI CRAFT'),
+  makeSvgPreset('#090D16', '#1E293B', '#C084FC', 'RELEASE RETROSPECTIVE'),
 ];
 
 export default function BlogEditor() {
@@ -61,6 +76,11 @@ export default function BlogEditor() {
   const [aiError, setAiError] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [mediaModal, setMediaModal] = useState({ open: false, target: 'inline' }); // 'cover' | 'inline' | 'galleryBlock' | 'postGallery'
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingGallery, setUploadingGallery] = useState(false);
+  const [dragGalIdx, setDragGalIdx] = useState(null);
+  const [lightboxIdx, setLightboxIdx] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,6 +125,7 @@ export default function BlogEditor() {
         excerpt: post.excerpt,
         content: post.content,
         coverUrl: post.coverUrl,
+        gallery: Array.isArray(post.gallery) ? post.gallery : [],
         tags: post.tags,
       });
       setPost(data.post);
@@ -304,16 +325,36 @@ export default function BlogEditor() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => runAi('content')}
-              disabled={Boolean(aiBusy)}
-              className="btn-ghost btn-sm"
-              title={aiStatus?.configured ? 'Improve the content with AI' : 'AI is not configured on this server'}
-            >
-              {aiBusy === 'content' ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Wand2 size={12} aria-hidden="true" />}
-              Improve with AI
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMediaModal({ open: true, target: 'inline' })}
+                className="btn-ghost btn-sm"
+                title="Insert image from Media Library into article"
+              >
+                <ImagePlus size={12} aria-hidden="true" />
+                Insert Image
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaModal({ open: true, target: 'galleryBlock' })}
+                className="btn-ghost btn-sm"
+                title="Insert multi-image gallery block into article"
+              >
+                <Images size={12} aria-hidden="true" />
+                Insert Gallery
+              </button>
+              <button
+                type="button"
+                onClick={() => runAi('content')}
+                disabled={Boolean(aiBusy)}
+                className="btn-ghost btn-sm"
+                title={aiStatus?.configured ? 'Improve the content with AI' : 'AI is not configured on this server'}
+              >
+                {aiBusy === 'content' ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Wand2 size={12} aria-hidden="true" />}
+                Improve with AI
+              </button>
+            </div>
           </div>
 
           <div className="p-4">
@@ -324,12 +365,12 @@ export default function BlogEditor() {
                   onChange={(event) => update({ content: event.target.value })}
                   rows={22}
                   maxLength={20000}
-                  placeholder={`## What I built\n\nWrite in Markdown. **Bold**, *italic*, \`code\`, [links](https://example.com), lists and quotes are supported.\n\n- Point one\n- Point two`}
+                  placeholder={`## What I built\n\nWrite in Markdown. **Bold**, *italic*, \`code\`, [links](https://example.com), inline images \`![Alt](/api/uploads/...)\`, and gallery blocks are supported.\n\n- Point one\n- Point two`}
                   className="min-h-[420px] font-mono text-[13px] leading-6"
                   aria-label="Post content in Markdown"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-faint">
-                  <span>Markdown supported · HTML is stripped for safety</span>
+                  <span>Markdown + Media Library images &amp; galleries supported · HTML stripped for safety</span>
                   <span>{post.content.length}/20000 characters</span>
                 </div>
               </div>
@@ -341,6 +382,23 @@ export default function BlogEditor() {
                 <div className="mt-5">
                   <Markdown content={post.content || '_Nothing written yet._'} />
                 </div>
+                {Array.isArray(post.gallery) && post.gallery.length > 0 && (
+                  <section className="mt-8 border-t border-line pt-6">
+                    <h2 className="mb-3 text-sm font-semibold text-ink">Post Gallery</h2>
+                    <div className="md-gallery-grid">
+                      {post.gallery.map((g, gIdx) => (
+                        <figure
+                          key={`${g.url}-${gIdx}`}
+                          className="md-gallery-item"
+                          onClick={() => setLightboxIdx(gIdx)}
+                        >
+                          <img src={g.url} alt={g.alt || post.title} loading="lazy" />
+                          {g.caption ? <figcaption>{g.caption}</figcaption> : null}
+                        </figure>
+                      ))}
+                    </div>
+                  </section>
+                )}
               </article>
             )}
           </div>
@@ -391,15 +449,76 @@ export default function BlogEditor() {
                   AI excerpt
                 </button>
               </div>
-              <Field label="Cover image URL" htmlFor="post-cover" hint="Optional. Use a direct image link.">
+              <Field label="Featured cover image" htmlFor="post-cover" hint="Upload, select from your Media Library, or paste a direct image URL.">
                 <TextInput
                   id="post-cover"
                   value={post.coverUrl}
                   maxLength={2048}
-                  placeholder="https://images.unsplash.com/…"
+                  placeholder="/api/uploads/… or https://…"
                   onChange={(event) => update({ coverUrl: event.target.value })}
                 />
               </Field>
+              {post.coverUrl ? (
+                <div className="overflow-hidden rounded-lg border border-line bg-canvasAlt">
+                  <SmartImage
+                    src={post.coverUrl}
+                    alt={post.title || 'Featured cover'}
+                    ratio="aspect-[16/8]"
+                    fallbackSeed={1}
+                  />
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="btn-secondary btn-sm cursor-pointer">
+                  {post.coverUrl ? <RefreshCw size={12} aria-hidden="true" /> : <ImagePlus size={12} aria-hidden="true" />}
+                  {uploadingCover
+                    ? 'Uploading…'
+                    : post.coverUrl
+                      ? 'Replace Cover'
+                      : 'Upload Cover'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    disabled={uploadingCover}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setUploadingCover(true);
+                      try {
+                        const up = await uploadService.uploadImage(file, {
+                          maxDimension: 1280,
+                          category: 'blog',
+                        });
+                        update({ coverUrl: up.url });
+                        toast.success(post.coverUrl ? 'Featured cover replaced.' : 'Featured cover uploaded.');
+                      } catch (err) {
+                        toast.error(err.message || 'Could not upload cover image.');
+                      } finally {
+                        setUploadingCover(false);
+                      }
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setMediaModal({ open: true, target: 'cover' })}
+                  className="btn-ghost btn-sm"
+                >
+                  <FolderOpen size={12} aria-hidden="true" />
+                  Media Library
+                </button>
+                {post.coverUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => update({ coverUrl: '' })}
+                    className="btn-ghost btn-sm text-danger"
+                  >
+                    Remove
+                  </button>
+                ) : null}
+              </div>
               <div>
                 <p className="label">Suggested covers</p>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -415,6 +534,203 @@ export default function BlogEditor() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Post Image Gallery Manager */}
+              <div className="rounded-lg border border-line bg-canvasAlt p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-ink">
+                      Post Image Gallery ({(post.gallery || []).length}/16)
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      Drag to reorder · Shown with lightbox on published post
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <label className="btn-secondary btn-sm cursor-pointer">
+                      <ImagePlus size={12} aria-hidden="true" />
+                      {uploadingGallery ? 'Uploading…' : 'Upload'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        multiple
+                        hidden
+                        disabled={uploadingGallery}
+                        onChange={async (e) => {
+                          const files = Array.from(e.target.files || []);
+                          e.target.value = '';
+                          if (!files.length) return;
+                          setUploadingGallery(true);
+                          try {
+                            const { uploaded, errors } = await uploadService.uploadMultipleImages(
+                              files,
+                              { maxDimension: 1280, category: 'blog' }
+                            );
+                            if (errors.length) {
+                              toast.error(errors[0].message);
+                            }
+                            if (uploaded.length) {
+                              const next = [
+                                ...(post.gallery || []),
+                                ...uploaded.map((u) => ({
+                                  url: u.url,
+                                  alt: u.alt || post.title || 'Blog image',
+                                  caption: u.caption || '',
+                                })),
+                              ].slice(0, 16);
+                              update({ gallery: next });
+                              toast.success(`${uploaded.length} image(s) added to gallery.`);
+                            }
+                          } finally {
+                            setUploadingGallery(false);
+                          }
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setMediaModal({ open: true, target: 'postGallery' })}
+                      className="btn-ghost btn-sm"
+                    >
+                      <FolderOpen size={12} aria-hidden="true" />
+                      Library
+                    </button>
+                  </div>
+                </div>
+
+                {Array.isArray(post.gallery) && post.gallery.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    {post.gallery.map((img, gIdx) => (
+                      <div
+                        key={`${img.url}-${gIdx}`}
+                        draggable
+                        onDragStart={() => setDragGalIdx(gIdx)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (dragGalIdx !== null && dragGalIdx !== gIdx) {
+                            const next = [...post.gallery];
+                            const [moved] = next.splice(dragGalIdx, 1);
+                            next.splice(gIdx, 0, moved);
+                            update({ gallery: next });
+                          }
+                          setDragGalIdx(null);
+                        }}
+                        onDragEnd={() => setDragGalIdx(null)}
+                        className="flex items-start gap-2 rounded-md border border-line bg-surface p-2"
+                      >
+                        <span className="mt-1 cursor-grab text-faint" title="Drag to reorder">
+                          <GripVertical size={13} />
+                        </span>
+                        <img
+                          src={img.url}
+                          alt={img.alt || ''}
+                          className="h-12 w-16 shrink-0 cursor-pointer rounded object-cover"
+                          onClick={() => setLightboxIdx(gIdx)}
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <input
+                            className="input h-7 text-[11px]"
+                            placeholder="Alt text"
+                            value={img.alt || ''}
+                            onChange={(e) => {
+                              const next = post.gallery.map((item, i) =>
+                                i === gIdx ? { ...item, alt: e.target.value } : item
+                              );
+                              update({ gallery: next });
+                            }}
+                          />
+                          <input
+                            className="input h-7 text-[11px]"
+                            placeholder="Caption (optional)"
+                            value={img.caption || ''}
+                            onChange={(e) => {
+                              const next = post.gallery.map((item, i) =>
+                                i === gIdx ? { ...item, caption: e.target.value } : item
+                              );
+                              update({ gallery: next });
+                            }}
+                          />
+                        </div>
+                        <div className="flex shrink-0 flex-col items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={gIdx === 0}
+                            aria-label="Move image up"
+                            title="Move up"
+                            onClick={() => {
+                              const next = [...post.gallery];
+                              [next[gIdx - 1], next[gIdx]] = [next[gIdx], next[gIdx - 1]];
+                              update({ gallery: next });
+                            }}
+                            className="rounded p-1 text-faint hover:text-ink disabled:opacity-30"
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={gIdx === post.gallery.length - 1}
+                            aria-label="Move image down"
+                            title="Move down"
+                            onClick={() => {
+                              const next = [...post.gallery];
+                              [next[gIdx + 1], next[gIdx]] = [next[gIdx], next[gIdx + 1]];
+                              update({ gallery: next });
+                            }}
+                            className="rounded p-1 text-faint hover:text-ink disabled:opacity-30"
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-center gap-0.5">
+                          <label
+                            className="cursor-pointer rounded p-1 text-faint hover:text-accent"
+                            title="Replace gallery image"
+                            aria-label="Replace gallery image"
+                          >
+                            <RefreshCw size={12} />
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              hidden
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                try {
+                                  const up = await uploadService.uploadImage(file, {
+                                    maxDimension: 1280,
+                                    category: 'blog',
+                                  });
+                                  const next = post.gallery.map((item, i) =>
+                                    i === gIdx ? { ...item, url: up.url } : item
+                                  );
+                                  update({ gallery: next });
+                                  toast.success('Gallery image replaced.');
+                                } catch (err) {
+                                  toast.error(err.message || 'Could not replace image.');
+                                }
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            aria-label="Remove gallery image"
+                            title="Remove image"
+                            onClick={() =>
+                              update({
+                                gallery: post.gallery.filter((_, i) => i !== gIdx),
+                              })
+                            }
+                            className="rounded p-1 text-faint hover:text-danger"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <Field label="Tags" htmlFor="post-tags" hint="Comma separated, up to 8.">
                 <TextInput
@@ -462,6 +778,65 @@ export default function BlogEditor() {
         title="Delete this post?"
         description="This permanently removes the post and its public URL. This cannot be undone."
         confirmLabel="Delete post"
+      />
+
+      <MediaLibraryModal
+        open={mediaModal.open}
+        onClose={() => setMediaModal((m) => ({ ...m, open: false }))}
+        multiple={mediaModal.target === 'galleryBlock' || mediaModal.target === 'postGallery'}
+        defaultCategory="blog"
+        title={
+          mediaModal.target === 'cover'
+            ? 'Select Featured Cover Image'
+            : mediaModal.target === 'inline'
+              ? 'Insert Image into Article'
+              : 'Select Gallery Images'
+        }
+        onSelect={(chosen) => {
+          if (mediaModal.target === 'cover') {
+            const item = Array.isArray(chosen) ? chosen[0] : chosen;
+            if (item?.url) update({ coverUrl: item.url });
+            return;
+          }
+          if (mediaModal.target === 'inline') {
+            const item = Array.isArray(chosen) ? chosen[0] : chosen;
+            if (!item?.url) return;
+            const altText = (item.alt || post.title || 'Article image').replace(/[\[\]]/g, '');
+            const capText = item.caption ? ` "${item.caption.replace(/"/g, "'")}"` : '';
+            const snippet = `\n\n![${altText}](${item.url}${capText})\n\n`;
+            update({ content: `${post.content || ''}${snippet}` });
+            return;
+          }
+          if (mediaModal.target === 'galleryBlock') {
+            const items = Array.isArray(chosen) ? chosen : [chosen];
+            const rows = items
+              .filter((i) => i?.url)
+              .map((i) => `${i.url} | ${i.alt || post.title || 'Gallery image'} | ${i.caption || ''}`);
+            if (!rows.length) return;
+            const block = `\n\n\`\`\`gallery\n${rows.join('\n')}\n\`\`\`\n\n`;
+            update({ content: `${post.content || ''}${block}` });
+            return;
+          }
+          if (mediaModal.target === 'postGallery') {
+            const items = Array.isArray(chosen) ? chosen : [chosen];
+            const existingUrls = new Set((post.gallery || []).map((g) => g.url));
+            const additions = items
+              .filter((i) => i?.url && !existingUrls.has(i.url))
+              .map((i) => ({
+                url: i.url,
+                alt: i.alt || post.title || 'Blog image',
+                caption: i.caption || '',
+              }));
+            update({ gallery: [...(post.gallery || []), ...additions].slice(0, 16) });
+          }
+        }}
+      />
+
+      <ImageLightbox
+        open={lightboxIdx !== null}
+        initialIndex={lightboxIdx || 0}
+        images={post.gallery || []}
+        onClose={() => setLightboxIdx(null)}
       />
 
       {post.published && portfolio?.published && publicHref ? (

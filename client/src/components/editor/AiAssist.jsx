@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Sparkles, RefreshCw, Check, X, AlertCircle, Wand2 } from 'lucide-react';
 import { Button, TextArea } from '../ui/Primitives.jsx';
+import PremiumDialog from '../templates/PremiumDialog.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { aiService } from '../../services/portfolioService.js';
 import { ApiError } from '../../services/api.js';
 
@@ -22,12 +24,23 @@ export default function AiAssist({
   className = '',
   applyShape = 'text',
 }) {
+  const { isPremium } = useAuth();
   const [state, setState] = useState('idle'); // idle | loading | ready | error
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [edited, setEdited] = useState('');
   const [meta, setMeta] = useState(null);
   const [tone, setTone] = useState('professional');
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+
+  const handleToneChange = (event) => {
+    const nextTone = event.target.value;
+    if ((nextTone === 'executive' || nextTone === 'storytelling') && !isPremium) {
+      setUpgradeOpen(true);
+      return;
+    }
+    setTone(nextTone);
+  };
 
   const run = async () => {
     setState('loading');
@@ -38,12 +51,17 @@ export default function AiAssist({
       const built = buildInput();
       const payload = built && built.tone === undefined ? { ...built, tone } : built;
       // `improve` rewrites an existing block; every other kind generates new text.
-      const data = kind === 'improve' ? await aiService.improve(payload) : await aiService.generate({ kind, input: payload });
+      const data = kind === 'improve' ? await aiService.improve(payload) : await aiService.generate({ kind, tone, input: payload });
       setResult(data.result);
       setMeta({ model: data.model, usage: data.usage });
       setEdited(data.result?.text || '');
       setState('ready');
     } catch (err) {
+      if (err?.code === 'PREMIUM_REQUIRED' || err?.status === 403) {
+        setState('idle');
+        setUpgradeOpen(true);
+        return;
+      }
       setError({
         message: err instanceof ApiError ? err.message : 'AI generation failed. Please try again.',
         code: err?.code,
@@ -81,13 +99,15 @@ export default function AiAssist({
           <span className="sr-only sm:not-sr-only">Tone:</span>
           <select
             value={tone}
-            onChange={(event) => setTone(event.target.value)}
+            onChange={handleToneChange}
             aria-label="Tone for generated text"
             className="rounded border border-line bg-surface px-2 py-1 text-[11px] text-inkSoft shadow-2xs focus:border-accent focus:outline-none"
           >
             <option value="professional">Professional</option>
             <option value="concise">Concise</option>
             <option value="friendly">Friendly</option>
+            <option value="executive">{isPremium ? 'Executive' : 'Executive (Premium)'}</option>
+            <option value="storytelling">{isPremium ? 'Storytelling' : 'Storytelling (Premium)'}</option>
           </select>
         </label>
         {meta?.model ? <span className="text-2xs text-faint">Gemini · {meta.model}</span> : null}
@@ -176,6 +196,13 @@ export default function AiAssist({
           </div>
         </div>
       ) : null}
+
+      <PremiumDialog
+        open={upgradeOpen}
+        onClose={() => setUpgradeOpen(false)}
+        featureTitle="Unlock Executive & Storytelling AI Tones"
+        featureDescription="Free accounts include Professional, Concise, and Friendly AI writing assistance. Upgrade to Premium for Executive and Storytelling tones plus higher daily AI limits."
+      />
     </div>
   );
 }

@@ -19,6 +19,8 @@ export const sanitizeUrl = (value) => {
   const trimmed = value.trim();
   if (!trimmed) return '';
   if (trimmed.length > 2048) return '';
+  if (/^\/api\/uploads\/[a-f0-9]{24}$/i.test(trimmed)) return trimmed;
+  if (/^\/images\/[a-zA-Z0-9._/-]+$/i.test(trimmed) && !trimmed.includes('..')) return trimmed;
   try {
     const withProtocol = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
     const url = new URL(withProtocol);

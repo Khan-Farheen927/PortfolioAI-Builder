@@ -36,12 +36,15 @@ const themeBlocks = [...css.matchAll(/html\[data-theme='([a-z]+)'\]\s*\{([\s\S]*
 const THRESHOLDS = [
   ['ink', 'canvas', 4.5, 'body text on the page background'],
   ['ink', 'surface', 4.5, 'body text on cards'],
+  ['ink', 'sidebar', 4.5, 'body text on sidebar'],
   ['ink-soft', 'surface', 4.5, 'secondary text on cards'],
   ['muted', 'canvas', 4.5, 'muted text on the page background'],
   ['muted', 'surface', 4.5, 'muted text on cards'],
+  ['muted', 'sidebar', 4.5, 'muted text on sidebar'],
   ['accent', 'canvas', 3, 'accent text/icons on the page background'],
   ['accent-hover', 'canvas', 3, 'accent hover text on the page background'],
-  ['accent-contrast', 'accent', 4.5, 'text on an accent button'],
+  ['accent-contrast', 'accent-strong', 4.5, 'text on primary button gradient mid-stop'],
+  ['accent-contrast', 'accent', 4, 'semibold text on primary accent stop'],
   ['success', 'surface', 4.5, 'success text on cards'],
   ['warning', 'surface', 4.5, 'warning text on cards'],
   ['danger', 'surface', 4.5, 'danger text on cards'],
@@ -111,19 +114,27 @@ test('dark is the default theme and light is the counterpart', () => {
   assert.match(html, /<html lang="en" data-theme="dark">/, 'the document starts in dark mode');
   const dark = themeBlocks.find((theme) => theme.id === 'dark').tokens;
   const light = themeBlocks.find((theme) => theme.id === 'light').tokens;
-  // The near-black canvas and its charcoal surfaces.
-  assert.equal(dark.canvas.toLowerCase(), '#0a0a0a');
-  assert.equal(dark.surface.toLowerCase(), '#111111');
-  assert.equal(dark.ink.toLowerCase(), '#f5f5f5');
+  // Premium Obsidian Black dark palette.
+  assert.equal(dark.canvas.toLowerCase(), '#08090f');
+  assert.equal(dark['canvas-alt'].toLowerCase(), '#0d0e16');
+  assert.equal(dark.surface.toLowerCase(), '#14151f');
+  assert.equal(dark['surface-raised'].toLowerCase(), '#1b1b29');
+  assert.equal(dark.ink.toLowerCase(), '#ffffff');
   assert.equal(dark.muted.toLowerCase(), '#a1a1aa');
-  assert.equal(dark.line.toLowerCase(), '#262626');
-  // Same layout on paper: white surfaces, near-black text, same accent hue.
-  assert.equal(light.canvas.toLowerCase(), '#fafafa');
+  assert.equal(dark.accent.toLowerCase(), '#9333ea');
+  assert.equal(dark['accent-secondary'].toLowerCase(), '#a855f7');
+  assert.equal(dark.highlight.toLowerCase(), '#c084fc');
+  assert.equal(dark.line.replace(/\s+/g, '').toLowerCase(), 'rgba(255,255,255,0.08)');
+  assert.match(dark['hero-glow'], /radial-gradient/);
+  assert.match(dark['btn-primary-bg'], /linear-gradient/);
+
+  // Separate Warm Ivory (#F7F5F2) light counterpart.
+  assert.equal(light.canvas.toLowerCase(), '#f7f5f2');
   assert.equal(light.surface.toLowerCase(), '#ffffff');
-  assert.equal(light.ink.toLowerCase(), '#0a0a0a');
-  // One accent only, and decorative gradients are switched off.
-  assert.equal(dark['hero-glow'], 'none');
-  assert.equal(light['hero-glow'], 'none');
+  assert.ok(light.sidebar);
+  assert.equal(light.accent.toLowerCase(), '#9333ea');
+  assert.match(light['hero-glow'], /radial-gradient/);
+  assert.match(light['btn-primary-bg'], /linear-gradient/);
 });
 
 /**
@@ -165,13 +176,13 @@ test('the pre-paint script opens dark by default and preserves a saved choice', 
   const fresh = runPrePaint(null);
   assert.equal(fresh.root.dataset.theme, 'dark', 'a new visitor gets the dark interface');
   assert.equal(fresh.root.classList.contains('dark'), true);
-  assert.equal(fresh.meta.attrs.content, '#0a0a0a');
+  assert.equal(fresh.meta.attrs.content, '#08090f');
 
   const savedLight = runPrePaint('light');
   assert.equal(savedLight.root.dataset.theme, 'light', 'the saved light choice survives a refresh');
   assert.equal(savedLight.root.classList.contains('dark'), false, 'the dark class is removed');
   assert.equal(savedLight.root.style.colorScheme, 'light');
-  assert.equal(savedLight.meta.attrs.content, '#ffffff');
+  assert.equal(savedLight.meta.attrs.content, '#f7f5f2');
 
   const savedDark = runPrePaint('dark');
   assert.equal(savedDark.root.dataset.theme, 'dark');

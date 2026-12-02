@@ -7,6 +7,8 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  FileArchive,
+  FileDown,
   Globe2,
   LayoutDashboard,
   Loader2,
@@ -14,6 +16,7 @@ import {
   Newspaper,
   Pencil,
   Gauge,
+  Send,
   Share2,
   Undo2,
 } from 'lucide-react';
@@ -36,6 +39,57 @@ export default function PublishSuccess() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+
+  const downloadPdf = async () => {
+    if (!portfolio) return;
+    setDownloadingPdf(true);
+    try {
+      const { filename } = await portfolioService.downloadPdf(portfolio.id);
+      toast.success(`Downloaded ${filename}`, {
+        description: 'Your complete template-styled Portfolio PDF is ready.',
+      });
+    } catch (err) {
+      toast.error(err.message || 'Could not generate PDF.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const downloadZip = async () => {
+    if (!portfolio) return;
+    setDownloadingZip(true);
+    try {
+      const { filename } = await portfolioService.downloadWebsiteZip(
+        portfolio.id,
+        `${portfolio.slug || portfolio.title || 'Portfolio'}-Website.zip`
+      );
+      toast.success(`Downloaded ${filename}`, {
+        description:
+          'Standalone static portfolio website archive (index.html, styles.css, script.js & assets) is ready.',
+      });
+    } catch (err) {
+      toast.error(err.message || 'Could not export Website ZIP.');
+    } finally {
+      setDownloadingZip(false);
+    }
+  };
+
+  const publishNow = async () => {
+    if (!portfolio) return;
+    setPublishing(true);
+    try {
+      const data = await portfolioService.setPublished(portfolio.id, true);
+      if (data?.portfolio) setPortfolio(data.portfolio);
+      toast.success('Portfolio published live!');
+    } catch (err) {
+      toast.error(err.message || 'Could not publish portfolio.');
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setError('');
@@ -62,7 +116,10 @@ export default function PublishSuccess() {
   }, [load]);
 
   const publicPath = portfolio?.slug ? `/p/${portfolio.slug}` : '';
-  const publicUrl = publicPath ? `${window.location.origin}${publicPath}` : '';
+  const publicUrl =
+    publicPath && typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}${publicPath}`
+      : portfolio?.publicUrl || publicPath;
   const template = portfolio ? getTemplate(portfolio.templateId) : null;
 
   const checklist = useMemo(() => {
@@ -174,7 +231,7 @@ export default function PublishSuccess() {
               </div>
               <Button onClick={copyLink} className="shrink-0">
                 {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                {copied ? 'Copied' : 'Copy link'}
+                {copied ? 'Copied' : 'Copy Portfolio Link'}
               </Button>
             </div>
           ) : null}
@@ -183,14 +240,45 @@ export default function PublishSuccess() {
             {portfolio.published ? (
               <a href={publicPath} target="_blank" rel="noopener noreferrer" className="btn-primary btn-sm">
                 <ExternalLink size={13} aria-hidden="true" />
-                Open portfolio
+                View Published Portfolio
               </a>
             ) : (
-              <Link to={`/dashboard/portfolio/${id}/edit`} className="btn-primary btn-sm">
-                <Pencil size={13} aria-hidden="true" />
-                Open editor to publish
-              </Link>
+              <button
+                type="button"
+                onClick={publishNow}
+                disabled={publishing}
+                className="btn-primary btn-sm"
+              >
+                <Send size={13} aria-hidden="true" />
+                {publishing ? 'Publishing…' : 'Publish Portfolio'}
+              </button>
             )}
+            <button
+              type="button"
+              onClick={downloadPdf}
+              disabled={downloadingPdf}
+              className="btn-secondary btn-sm"
+            >
+              {downloadingPdf ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <FileDown size={13} aria-hidden="true" />
+              )}
+              {downloadingPdf ? 'Generating PDF…' : 'Download Portfolio PDF'}
+            </button>
+            <button
+              type="button"
+              onClick={downloadZip}
+              disabled={downloadingZip}
+              className="btn-secondary btn-sm"
+            >
+              {downloadingZip ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <FileArchive size={13} aria-hidden="true" />
+              )}
+              {downloadingZip ? 'Packaging ZIP…' : 'Download Website (ZIP)'}
+            </button>
             <button type="button" onClick={share} className="btn-secondary btn-sm" disabled={!publicUrl}>
               <Share2 size={13} aria-hidden="true" />
               Share

@@ -22,6 +22,7 @@ import { PageHeader } from '../components/ui/Kit.jsx';
 import { Alert, Button, TextArea } from '../components/ui/Primitives.jsx';
 import PortfolioRenderer from '../templates/PortfolioRenderer.jsx';
 import TemplatePreviewFrame from '../components/marketing/TemplatePreviewFrame.jsx';
+import PremiumDialog from '../components/templates/PremiumDialog.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { aiService, portfolioService } from '../services/portfolioService.js';
@@ -79,6 +80,7 @@ export default function Builder() {
   const [editMode, setEditMode] = useState(false);
   const [creating, setCreating] = useState(false);
   const [previewDevice, setPreviewDevice] = useState('desktop');
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const chatEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -313,10 +315,8 @@ export default function Builder() {
       toast.success('Draft portfolio created.', { description: 'Opening the editor so you can refine it.' });
       navigate(`/dashboard/portfolio/${saved.portfolio.id}/edit`);
     } catch (error) {
-      if (error?.code === 'PREMIUM_REQUIRED') {
-        toast.error('That design is part of Premium.', {
-          description: 'Your draft was not created. Pick one of the free templates, or activate Premium and try again.',
-        });
+      if (error?.code === 'PREMIUM_REQUIRED' || error?.status === 403) {
+        setUpgradeOpen(true);
       } else {
         toast.error(error.message || 'Could not create the portfolio draft.');
       }
@@ -851,6 +851,18 @@ export default function Builder() {
           ) : null}
         </div>
       </div>
+
+      <PremiumDialog
+        open={upgradeOpen}
+        onClose={() => setUpgradeOpen(false)}
+        template={designLocked ? selectedCatalogueEntry : null}
+        featureTitle="Unlock Multiple Portfolios & Premium Designs"
+        featureDescription={
+          designLocked
+            ? undefined
+            : 'Free accounts include 1 portfolio. Upgrade to PortiAI Premium to create additional portfolios or unlock all 100+ Premium templates.'
+        }
+      />
     </div>
   );
 }

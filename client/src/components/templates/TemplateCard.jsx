@@ -124,13 +124,13 @@ export default function TemplateCard({ template, locked = false, used = false, b
           <div className="pointer-events-none absolute left-2.5 top-2.5 flex items-center gap-1.5">
             <span className={premium ? 'badge-premium' : 'badge-free'}>{premium ? (locked ? 'Premium' : 'Premium') : 'Free'}</span>
             {premium && locked ? (
-              <span className="inline-flex items-center gap-1 rounded border border-line bg-neutral-950/80 px-1.5 py-0.5 text-[10px] font-medium text-neutral-100">
+              <span className="inline-flex items-center gap-1 rounded border border-line bg-navy px-1.5 py-0.5 text-[10px] font-medium text-white">
                 <Lock size={9} aria-hidden="true" />
                 Locked
               </span>
             ) : null}
             {used ? (
-              <span className="rounded border border-line bg-neutral-950/80 px-1.5 py-0.5 text-[10px] font-medium text-neutral-100">
+              <span className="rounded border border-line bg-navy px-1.5 py-0.5 text-[10px] font-medium text-white">
                 In use
               </span>
             ) : null}

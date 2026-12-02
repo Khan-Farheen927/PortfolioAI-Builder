@@ -16,6 +16,8 @@ import blogRoutes from './routes/blogRoutes.js';
 import analyzeRoutes from './routes/analyzeRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import subscriptionRoutes from './routes/subscriptionRoutes.js';
+import projectBuilderRoutes from './routes/projectBuilderRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
 import { isAiEnabled } from './services/geminiService.js';
 
 export const createApp = () => {
@@ -54,7 +56,17 @@ export const createApp = () => {
   );
 
   // 1 MB allows an uploaded HTML document (capped again in the scan validator).
-  app.use(express.json({ limit: '1mb' }));
+  // Preserve exact raw bytes on webhook endpoints for HMAC-SHA256 verification.
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        if (req.originalUrl && req.originalUrl.includes('/webhook')) {
+          req.rawBody = Buffer.from(buf);
+        }
+      },
+    })
+  );
   app.use(cookieParser());
 
   app.get('/api/health', (_req, res) => {
@@ -76,9 +88,11 @@ export const createApp = () => {
 
   app.use('/api', apiLimiter);
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin', adminRoutes);
   app.use('/api/subscription', subscriptionRoutes);
   app.use('/api/portfolios', portfolioRoutes);
   app.use('/api/ai', aiRoutes);
+  app.use('/api/ai-projects', projectBuilderRoutes);
   app.use('/api/public', publicRoutes);
   app.use('/api/blog', blogRoutes);
   app.use('/api/analyze', analyzeRoutes);

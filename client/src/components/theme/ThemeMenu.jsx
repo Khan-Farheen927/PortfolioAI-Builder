@@ -18,7 +18,7 @@ export default function ThemeMenu({ className = '', size = 'md', showLabels = fa
     <div
       role="group"
       aria-label="Colour theme"
-      className={`inline-flex shrink-0 items-center rounded-md border border-line bg-surface p-0.5 ${className}`}
+      className={`inline-flex shrink-0 items-center rounded-lg border border-line bg-canvasAlt p-0.5 ${className}`}
     >
       {THEMES.map((item) => {
         const Icon = ICONS[item.id];
@@ -31,9 +31,13 @@ export default function ThemeMenu({ className = '', size = 'md', showLabels = fa
             aria-pressed={active}
             aria-label={`${item.label} theme`}
             title={`${item.label} theme`}
-            className={`inline-flex items-center justify-center gap-1.5 rounded transition-colors duration-150 ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md transition-all duration-150 ${
               compact ? 'h-7 px-1.5' : 'h-7 px-2'
-            } ${active ? 'bg-surfaceRaised text-ink' : 'text-faint hover:text-ink'}`}
+            } ${
+              active
+                ? 'bg-surface text-highlight shadow-card'
+                : 'text-muted hover:text-ink'
+            }`}
           >
             <Icon size={compact ? 13 : 14} aria-hidden="true" />
             {showLabels ? (

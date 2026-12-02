@@ -496,6 +496,95 @@ const summarizeForAi = (portfolio) => ({
 });
 
 /**
+ * Computes deterministic, non-hallucinated Advanced Portfolio Insights from the
+ * user's real portfolio content for Premium subscribers.
+ */
+export function buildAdvancedInsights(portfolio, ruleResult) {
+  const profile = portfolio.profile || {};
+  const skills = (portfolio.skills || []).filter((s) => s?.name);
+  const projects = (portfolio.projects || []).filter((p) => p?.name);
+  const experience = (portfolio.experience || []).filter((e) => e?.role || e?.organization);
+  const bioCombined = `${profile.summary || ''} ${profile.bio || ''}`.toLowerCase();
+  const projectCombined = projects
+    .map((p) => `${p.description || ''} ${(p.technologies || []).join(' ')} ${(p.features || []).join(' ')}`)
+    .join(' ')
+    .toLowerCase();
+
+  // 1. Skill-to-evidence alignment (how many listed skills actually appear in projects/bio/experience)
+  const expCombined = experience.map((e) => `${e.responsibilities || ''} ${e.achievements || ''}`).join(' ').toLowerCase();
+  const evidenceCorpus = `${bioCombined} ${projectCombined} ${expCombined}`;
+  const evidencedSkills = skills.filter((s) => {
+    const token = String(s.name).trim().toLowerCase();
+    return token && evidenceCorpus.includes(token);
+  });
+  const unbackedSkills = skills
+    .filter((s) => !evidencedSkills.includes(s))
+    .map((s) => s.name);
+
+  const skillEvidencePercent = skills.length
+    ? Math.round((evidencedSkills.length / skills.length) * 100)
+    : 0;
+
+  // 2. Concrete evidence & verification links across projects
+  const linkedProjects = projects.filter((p) => Boolean(p.projectUrl || p.githubUrl));
+  const linkCoveragePercent = projects.length
+    ? Math.round((linkedProjects.length / projects.length) * 100)
+    : 0;
+
+  // 3. Quantified outcomes / technical specificity check across projects & experience
+  const metricPattern = /\b(\d+%|\d+x|\d+\s*(ms|sec|seconds|users|endpoints|tests|pages|days|hours|kb|mb|requests|apis))\b/i;
+  const quantifiedItems = [
+    ...projects.filter((p) => metricPattern.test(`${p.description || ''} ${p.contributions || ''}`)),
+    ...experience.filter((e) => metricPattern.test(`${e.responsibilities || ''} ${e.achievements || ''}`)),
+  ].length;
+  const totalWorkItems = projects.length + experience.length;
+  const specificityPercent = totalWorkItems
+    ? Math.round((quantifiedItems / totalWorkItems) * 100)
+    : 0;
+
+  // 4. Recruiter scan readiness index (derived strictly from rubric + evidence metrics)
+  const readinessScore = clamp(
+    Math.round(
+      ruleResult.score * 0.65 +
+        skillEvidencePercent * 0.15 +
+        linkCoveragePercent * 0.1 +
+        specificityPercent * 0.1
+    ),
+    0,
+    100
+  );
+
+  return {
+    readinessScore,
+    readinessLabel:
+      readinessScore >= 82
+        ? 'Interview-Ready'
+        : readinessScore >= 65
+          ? 'Competitive Draft'
+          : 'Building Proof',
+    metrics: {
+      skillEvidencePercent,
+      evidencedSkillCount: evidencedSkills.length,
+      totalSkillCount: skills.length,
+      unbackedSkills: unbackedSkills.slice(0, 8),
+      linkCoveragePercent,
+      linkedProjectCount: linkedProjects.length,
+      totalProjectCount: projects.length,
+      specificityPercent,
+      quantifiedItemCount: quantifiedItems,
+      totalWorkItems,
+    },
+    strengths: ruleResult.categories
+      .filter((c) => c.max > 0 && c.score / c.max >= 0.8)
+      .map((c) => ({ id: c.id, label: c.label, detail: c.detail })),
+    weakestAreas: [...ruleResult.categories]
+      .sort((a, b) => a.score / a.max - b.score / b.max)
+      .slice(0, 3)
+      .map((c) => ({ id: c.id, label: c.label, score: c.score, max: c.max, detail: c.detail })),
+  };
+}
+
+/**
  * Adds qualitative feedback from Gemini on top of the deterministic score.
  * The numeric score always stays rule-based so it is reproducible.
  */

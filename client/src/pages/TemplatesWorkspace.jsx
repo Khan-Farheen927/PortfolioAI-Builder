@@ -44,7 +44,12 @@ export default function TemplatesWorkspace() {
       />
 
       {!loading ? (
-        <TemplateGallery mode="workspace" usedTemplateIds={portfolios.map((portfolio) => portfolio.templateId)} onChanged={load} />
+        <TemplateGallery
+          mode="workspace"
+          existingPortfolios={portfolios}
+          usedTemplateIds={portfolios.map((portfolio) => portfolio.templateId)}
+          onChanged={load}
+        />
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (

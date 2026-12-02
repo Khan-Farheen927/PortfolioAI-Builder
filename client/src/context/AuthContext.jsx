@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authService } from '../services/authService.js';
-import { subscriptionService } from '../services/subscriptionService.js';
+import { subscriptionService, openRazorpayModalAndVerify } from '../services/subscriptionService.js';
 import { ApiError } from '../services/api.js';
 
 const AuthContext = createContext(null);
@@ -13,9 +13,34 @@ const UNKNOWN_SUBSCRIPTION = {
   premiumSince: null,
   premiumUntil: null,
   source: 'none',
+  subscriptionPlan: 'free',
+  subscriptionStatus: 'none',
+  autoRenew: false,
+  cancelAtPeriodEnd: false,
+  nextBillingAt: null,
+  introUsed: false,
+  introEligible: true,
+  limits: {
+    maxPortfolios: 1,
+    freeTemplates: 6,
+    totalTemplates: 106,
+  },
+  features: {
+    multiplePortfolios: false,
+    premiumTemplates: false,
+    advancedCustomization: false,
+    advancedAiGeneration: false,
+    advancedAnalyzer: false,
+    aiProjectBuilder: false,
+    pdfExport: true,
+    publicSharing: true,
+    livePreview: true,
+  },
   templates: null,
   billing: {
     providerConfigured: false,
+    razorpayConfigured: false,
+    razorpaySubscriptionConfigured: false,
     checkoutConfigured: false,
     devUpgradeEnabled: false,
     upgradePath: 'operator',
@@ -46,7 +71,6 @@ export function AuthProvider({ children }) {
       applySession(data);
       return data.user;
     } catch (error) {
-      // 401 simply means "not signed in".
       if (!(error instanceof ApiError) || error.status !== 401) {
         console.error('[auth] session check failed:', error.message);
       }
@@ -63,11 +87,6 @@ export function AuthProvider({ children }) {
     refresh();
   }, [refresh]);
 
-  /**
-   * Re-reads entitlement from the API. Called on a slow poll and whenever the
-   * tab regains focus, so a plan that becomes active server-side unlocks the
-   * premium catalogue without a reload or a new account.
-   */
   const refreshSubscription = useCallback(async () => {
     if (!userRef.current) return null;
     setSubscriptionLoading(true);
@@ -86,18 +105,37 @@ export function AuthProvider({ children }) {
   }, []);
 
   /**
-   * Starts an upgrade for the signed-in user.
+   * Starts a checkout for `intro` | `monthly` | `yearly`.
    *
-   * The server answers with either a hosted checkout URL (activation happens
-   * later through the signed billing webhook) or, in development only, an
-   * already-activated plan. Either way the entitlement is re-read from the API
-   * before this resolves, so the gallery unlocks without a reload or a logout.
-   * A 503 `BILLING_NOT_CONFIGURED` rejection is surfaced to the caller as-is —
-   * nothing is optimistically granted here.
+   * - `mode === 'razorpay'`: opens Razorpay Checkout.js and verifies the HMAC
+   *   signature on `/api/subscription/verify` before updating state.
+   * - `mode === 'checkout'`: returns hosted checkout URL (activated via webhook).
+   * - `mode === 'activated'`: non-production development switch.
    */
   const upgrade = useCallback(
-    async (interval = 'monthly') => {
-      const result = await subscriptionService.checkout(interval);
+    async (interval = 'monthly', options = {}) => {
+      const result = await subscriptionService.checkout(interval, options);
+
+      if (result?.mode === 'razorpay') {
+        const outcome = await openRazorpayModalAndVerify(result);
+        if (outcome.mode === 'cancelled') {
+          return { mode: 'cancelled', interval };
+        }
+        if (outcome.subscription) {
+          setSubscription((current) => ({ ...current, ...outcome.subscription }));
+        }
+        if (outcome.user) {
+          setUser((current) => (current ? { ...current, ...outcome.user } : outcome.user));
+        }
+        const confirmed = await refreshSubscription();
+        return {
+          mode: 'activated',
+          activation: 'razorpay',
+          payment: outcome.payment || null,
+          subscription: confirmed || outcome.subscription || null,
+          interval,
+        };
+      }
 
       if (result?.mode === 'checkout') {
         return { mode: 'checkout', url: result.url, interval };
@@ -109,29 +147,46 @@ export function AuthProvider({ children }) {
       if (result?.user) {
         setUser((current) => (current ? { ...current, ...result.user } : result.user));
       }
-      // Re-read from the server so the state is the stored one, not the echoed one.
       const confirmed = await refreshSubscription();
-      return { mode: 'activated', subscription: confirmed || result.subscription || null, interval };
+      return {
+        mode: 'activated',
+        activation: result?.activation || 'development',
+        subscription: confirmed || result.subscription || null,
+        interval,
+      };
     },
     [refreshSubscription]
   );
+
+  const cancelSubscription = useCallback(async () => {
+    const result = await subscriptionService.cancel();
+    if (result?.subscription) {
+      setSubscription((current) => ({ ...current, ...result.subscription }));
+    }
+    if (result?.user) {
+      setUser((current) => (current ? { ...current, ...result.user } : result.user));
+    }
+    await refreshSubscription();
+    return result;
+  }, [refreshSubscription]);
 
   useEffect(() => {
     if (!user) {
       setSubscription(UNKNOWN_SUBSCRIPTION);
       return undefined;
     }
-    refreshSubscription();
-    const timer = setInterval(refreshSubscription, POLL_INTERVAL_MS);
-    const onVisible = () => {
+    const onFocus = () => {
       if (document.visibilityState === 'visible') refreshSubscription();
     };
-    window.addEventListener('focus', refreshSubscription);
-    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshSubscription();
+    }, POLL_INTERVAL_MS);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener('focus', refreshSubscription);
-      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
     };
   }, [user, refreshSubscription]);
 
@@ -179,10 +234,25 @@ export function AuthProvider({ children }) {
       subscription,
       subscriptionLoading,
       isPremium: Boolean(subscription?.isPremium),
+      isAdmin: user?.role === 'ADMIN',
       refreshSubscription,
       upgrade,
+      cancelSubscription,
     }),
-    [user, stats, loading, login, register, logout, refresh, subscription, subscriptionLoading, refreshSubscription, upgrade]
+    [
+      user,
+      stats,
+      loading,
+      login,
+      register,
+      logout,
+      refresh,
+      subscription,
+      subscriptionLoading,
+      refreshSubscription,
+      upgrade,
+      cancelSubscription,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

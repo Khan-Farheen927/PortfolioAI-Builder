@@ -2,18 +2,21 @@ import { createApp } from './app.js';
 import { env, isCheckoutConfigured, isDevUpgradeEnabled } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { isAiEnabled } from './services/geminiService.js';
+import { ensureConfiguredAdminBootstrap } from './services/adminBootstrapService.js';
 
 const start = async () => {
   try {
     await connectDatabase();
+    await ensureConfiguredAdminBootstrap();
   } catch (error) {
     console.error('[startup] Could not connect to MongoDB:', error.message);
     process.exit(1);
   }
 
   const app = createApp();
-  const server = app.listen(env.port, '0.0.0.0', () => {
-    console.log(`[startup] PortiAI API listening on port ${env.port} (${env.nodeEnv})`);
+  const bindHost = process.env.HOST || '0.0.0.0';
+  const server = app.listen(env.port, bindHost, () => {
+    console.log(`[startup] PortiAI API listening on ${bindHost}:${env.port} (${env.nodeEnv})`);
     console.log(`[startup] Allowed client origin(s): ${env.clientUrls.join(', ')}`);
     console.log(`[startup] Gemini: ${isAiEnabled() ? `configured (${env.gemini.model})` : 'not configured — rule-based analysis only'}`);
     console.log(

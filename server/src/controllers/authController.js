@@ -1,10 +1,13 @@
 import bcrypt from 'bcryptjs';
 import { User } from '../models/User.js';
 import { Portfolio } from '../models/Portfolio.js';
+import { BlogPost } from '../models/BlogPost.js';
+import { GeneratedProject } from '../models/GeneratedProject.js';
 import { Upload } from '../models/Upload.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { resolveEntitlements } from '../services/subscriptionService.js';
+import { recordAdminAudit } from '../services/auditLogService.js';
 import {
   signSessionToken,
   setSessionCookie,
@@ -22,7 +25,15 @@ export const register = asyncHandler(async (req, res) => {
   }
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-  const user = await User.create({ name, email, passwordHash });
+  // Public registration strictly assigns role='USER' — never accepts client role input.
+  const user = await User.create({
+    name,
+    email,
+    passwordHash,
+    role: 'USER',
+    accountStatus: 'active',
+    lastLoginAt: new Date(),
+  });
 
   const token = signSessionToken(user);
   setSessionCookie(res, token);
@@ -48,8 +59,31 @@ export const login = asyncHandler(async (req, res) => {
   const matches = await bcrypt.compare(password, user.passwordHash);
   if (!matches) throw invalid;
 
+  if (user.accountStatus === 'suspended') {
+    throw new ApiError(
+      403,
+      'ACCOUNT_SUSPENDED',
+      'This account has been suspended. Please contact an administrator for assistance.'
+    );
+  }
+
+  user.lastLoginAt = new Date();
+  await user.save();
+
   const token = signSessionToken(user);
   setSessionCookie(res, token);
+
+  if (user.role === 'ADMIN') {
+    await recordAdminAudit(
+      { user, get: (h) => req.get(h), ip: req.ip },
+      {
+        action: 'ADMIN_LOGIN',
+        targetType: 'user',
+        targetId: user._id.toString(),
+        summary: `Administrator ${user.email} signed in.`,
+      }
+    );
+  }
 
   res.json({
     success: true,
@@ -91,6 +125,9 @@ export const updateAccount = asyncHandler(async (req, res) => {
 
   if (newPassword) {
     if (!currentPassword) throw ApiError.badRequest('Enter your current password to set a new one.');
+    if (user.role === 'ADMIN' && String(newPassword).length < 12) {
+      throw ApiError.badRequest('Administrator passwords must be at least 12 characters long.');
+    }
     const matches = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!matches) throw ApiError.badRequest('Your current password is incorrect.');
     user.passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
@@ -123,8 +160,25 @@ export const deleteAccount = asyncHandler(async (req, res) => {
   const matches = await bcrypt.compare(password || '', user.passwordHash);
   if (!matches) throw ApiError.badRequest('Password is incorrect. Your account was not deleted.');
 
-  await Portfolio.deleteMany({ userId: user._id });
-  await Upload.deleteMany({ userId: user._id });
+  if (user.role === 'ADMIN') {
+    const otherActiveAdmins = await User.countDocuments({
+      _id: { $ne: user._id },
+      role: 'ADMIN',
+      accountStatus: 'active',
+    });
+    if (otherActiveAdmins === 0) {
+      throw ApiError.badRequest(
+        'Promote another administrator before deleting the last active administrator account.'
+      );
+    }
+  }
+
+  await Promise.all([
+    Portfolio.deleteMany({ userId: user._id }),
+    BlogPost.deleteMany({ userId: user._id }),
+    GeneratedProject.deleteMany({ userId: user._id }),
+    Upload.deleteMany({ userId: user._id }),
+  ]);
   await User.deleteOne({ _id: user._id });
   clearSessionCookie(res);
 

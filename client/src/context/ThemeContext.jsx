@@ -14,16 +14,16 @@ export const THEMES = [
   {
     id: 'light',
     label: 'Light',
-    description: 'Paper canvas, charcoal text',
+    description: 'Warm ivory (#F7F5F2), crisp white cards & violet accents',
     dark: false,
-    swatches: ['#fafafa', '#ffffff', '#a16207'],
+    swatches: ['#f7f5f2', '#ffffff', '#9333ea', '#a855f7'],
   },
   {
     id: 'dark',
     label: 'Dark',
-    description: 'Near-black canvas, warm accent',
+    description: 'Obsidian black (#08090F), dark slate cards (#14151F) & violet (#9333EA)',
     dark: true,
-    swatches: ['#0a0a0a', '#111111', '#e8b45a'],
+    swatches: ['#08090f', '#14151f', '#9333ea', '#c084fc'],
   },
 ];
 
@@ -39,7 +39,7 @@ export const isThemeId = (value) => Boolean(value && THEME_MAP[value]);
 export const readStoredTheme = () => {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    // Values written by earlier releases (midnight, purple, …) are ignored;
+    // Values written by earlier releases are ignored;
     // the default theme applies instead.
     return isThemeId(stored) ? stored : null;
   } catch {
@@ -49,7 +49,7 @@ export const readStoredTheme = () => {
 
 export const resolveInitialTheme = () => readStoredTheme() || DEFAULT_THEME;
 
-const metaColor = (theme) => (theme === 'dark' ? '#0a0a0a' : '#ffffff');
+const metaColor = (theme) => (theme === 'dark' ? '#08090f' : '#f7f5f2');
 
 const applyTheme = (theme) => {
   if (typeof document === 'undefined') return;

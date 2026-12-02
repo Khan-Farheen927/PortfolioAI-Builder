@@ -11,13 +11,15 @@ import {
   Globe2,
   Info,
   Loader2,
+  Lock,
   RefreshCw,
   ScanLine,
-  Upload,
+  Sparkles,
   Wand2,
 } from 'lucide-react';
 import { Alert, Button, ScoreRing, Spinner } from '../components/ui/Primitives.jsx';
 import { PageHeader } from '../components/ui/Kit.jsx';
+import PremiumDialog from '../components/templates/PremiumDialog.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { portfolioService } from '../services/portfolioService.js';
@@ -83,8 +85,9 @@ export default function Analyzer() {
   const { id: routeId } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, isPremium } = useAuth();
   const { status: aiStatus, setStatus: setAiStatus, reload: reloadAiStatus } = useAiStatus();
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const [mode, setMode] = useState(routeId ? 'portfolio' : 'portfolio');
   const [portfolios, setPortfolios] = useState([]);
@@ -418,10 +421,34 @@ export default function Analyzer() {
 
                   {analysis ? (
                     <div className="mt-5 space-y-2 border-t border-line pt-4">
-                      <div className="flex items-center gap-2 text-[11px] text-muted">
-                        <Info size={12} aria-hidden="true" />
-                        AI feedback {aiStatus?.configured ? 'is configured' : 'is not configured'} on this server.
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Info size={12} aria-hidden="true" />
+                          Tier: {isPremium || analysis.tier === 'advanced' ? 'Premium Advanced AI + Rubric' : 'Free Basic Rubric'}
+                        </span>
+                        <span className="font-mono text-[10px] text-faint">
+                          {aiStatus?.configured ? 'AI online' : 'Rule engine'}
+                        </span>
                       </div>
+                      {!isPremium ? (
+                        <div className="rounded-lg border border-accent-line bg-accent-soft/45 p-3 text-left">
+                          <p className="flex items-center gap-1.5 text-[11.5px] font-semibold text-ink">
+                            <Lock size={12} className="text-accent-hover" aria-hidden="true" />
+                            Unlock Advanced AI Insights
+                          </p>
+                          <p className="mt-1 text-[11px] leading-5 text-muted">
+                            Premium adds Gemini qualitative feedback, recruiter readiness metrics, proof-link coverage, and priority action diagnostics.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setUpgradeOpen(true)}
+                            className="btn-primary btn-sm mt-2.5 w-full justify-center"
+                          >
+                            <Sparkles size={12} aria-hidden="true" />
+                            Upgrade to Premium
+                          </button>
+                        </div>
+                      ) : null}
                       {stale ? (
                         <div className="flex items-start gap-2 rounded-lg border border-warningLine bg-warningSoft px-2.5 py-2 text-[11px] text-warning">
                           <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -451,6 +478,81 @@ export default function Analyzer() {
               <div className="space-y-4">
                 {analysis ? (
                   <>
+                    {analysis.advancedInsights ? (
+                      <div className="card border-accent-line p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
+                            <Sparkles size={14} className="text-accent-hover" aria-hidden="true" />
+                            Advanced Readiness Diagnostics
+                          </p>
+                          <span className="badge border-accent-line bg-accent-soft text-accent-hover">
+                            {analysis.advancedInsights.readinessLabel} ({analysis.advancedInsights.readinessScore}/100)
+                          </span>
+                        </div>
+
+                        <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                          <div className="rounded-lg border border-line bg-canvasAlt p-2.5">
+                            <dt className="text-[10.5px] text-faint">Readiness index</dt>
+                            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
+                              {analysis.advancedInsights.readinessScore}/100
+                            </dd>
+                          </div>
+                          <div className="rounded-lg border border-line bg-canvasAlt p-2.5">
+                            <dt className="text-[10.5px] text-faint">Skill evidence</dt>
+                            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
+                              {analysis.advancedInsights.metrics?.skillEvidencePercent ?? 0}%
+                            </dd>
+                          </div>
+                          <div className="rounded-lg border border-line bg-canvasAlt p-2.5">
+                            <dt className="text-[10.5px] text-faint">Proof-link coverage</dt>
+                            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
+                              {analysis.advancedInsights.metrics?.linkCoveragePercent ?? 0}%
+                            </dd>
+                          </div>
+                          <div className="rounded-lg border border-line bg-canvasAlt p-2.5">
+                            <dt className="text-[10.5px] text-faint">Quantified impact</dt>
+                            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
+                              {analysis.advancedInsights.metrics?.specificityPercent ?? 0}%
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {analysis.advancedInsights.strengths?.length ? (
+                          <div className="mt-4">
+                            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
+                              Strongest signals
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {analysis.advancedInsights.strengths.map((item) => (
+                                <span key={item.id || item.label} className="badge border-successLine bg-successSoft text-success">
+                                  <Check size={10} aria-hidden="true" />
+                                  {item.label}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {analysis.advancedInsights.weakestAreas?.length ? (
+                          <div className="mt-4 border-t border-line pt-3">
+                            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
+                              Highest-leverage areas to improve
+                            </p>
+                            <ul className="mt-2 space-y-1.5">
+                              {analysis.advancedInsights.weakestAreas.map((area) => (
+                                <li key={area.id} className="text-xs leading-5 text-inkSoft">
+                                  <span className="font-semibold text-ink">
+                                    {area.label} ({area.score}/{area.max}):
+                                  </span>{' '}
+                                  {area.detail || 'Add concrete evidence and proof links.'}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     <div className="card p-5">
                       <div className="flex items-center justify-between">
                         <p className="text-sm font-semibold text-ink">Issues</p>
@@ -787,6 +889,13 @@ export default function Analyzer() {
           </div>
         </>
       )}
+
+      <PremiumDialog
+        open={upgradeOpen}
+        onClose={() => setUpgradeOpen(false)}
+        featureTitle="Unlock Advanced AI Portfolio Analysis"
+        featureDescription="Combine the 100-point rule rubric with Gemini qualitative observations, recruiter readiness bands, proof-link coverage, and rewrite diagnostics."
+      />
     </div>
   );
 }

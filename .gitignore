@@ -45,3 +45,8 @@ test-results/
 
 # SSR smoke-render build output
 client/.tmp-smoke/
+
+# Exported project archives
+*.zip
+!PortiAI-Complete-Project.zip
+

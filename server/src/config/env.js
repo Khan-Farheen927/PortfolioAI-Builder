@@ -44,11 +44,6 @@ export const env = {
   sessionSecret: SESSION_SECRET,
   /**
    * Browser origins allowed to call the API with credentials.
-   *
-   * `CLIENT_URL` (comma-separated) is the source of truth for extra origins, but
-   * the deployed frontend origins are always allowed too: a missing or stale
-   * dashboard value used to make every cross-origin request fail in the browser
-   * with no visible reason. Local dev servers are added outside production.
    */
   clientUrls: [
     ...new Set([
@@ -63,51 +58,99 @@ export const env = {
   gemini: {
     apiKey: required('GEMINI_API_KEY', ''),
     model: required('GEMINI_MODEL', 'gemini-2.5-flash'),
-    // Overridable so the request pipeline can be exercised against a local stub
-    // in tests, or a regional/proxy endpoint if required.
     apiBaseUrl: required('GEMINI_API_BASE_URL', 'https://generativelanguage.googleapis.com'),
     timeoutMs: Number(required('GEMINI_TIMEOUT_MS', '25000')),
     dailyRequestCap: Number(required('AI_DAILY_REQUEST_CAP', '200')),
+    freeDailyRequestCap: Number(required('AI_FREE_DAILY_REQUEST_CAP', '25')),
   },
   cookieName: 'portiai_session',
   sessionDays: Number(required('SESSION_DAYS', '7')),
   /**
-   * Billing is optional.
+   * Optional secure administrator bootstrap configuration.
+   * Never uses hardcoded credentials; only provisions an admin if explicitly
+   * configured through environment variables or `scripts/manage-admin.mjs`.
+   */
+  admin: {
+    get bootstrapEmail() {
+      return required('ADMIN_BOOTSTRAP_EMAIL', '').toLowerCase();
+    },
+    get bootstrapPassword() {
+      return required('ADMIN_BOOTSTRAP_PASSWORD', '');
+    },
+    get bootstrapName() {
+      return required('ADMIN_BOOTSTRAP_NAME', 'PortiAI Administrator');
+    },
+  },
+  /**
+   * Razorpay official payment gateway configuration.
    *
-   * - `webhookSecret` enables the signed provider callback that activates a
-   *   plan after a real payment (POST /api/subscription/webhook).
-   * - `checkoutUrlMonthly` / `checkoutUrlYearly` point at the provider's hosted
-   *   checkout. When set, POST /api/subscription/checkout returns that URL; the
-   *   plan is still activated only by the webhook above.
-   * - `devUpgrade` is a development-only convenience that lets the signed-in
-   *   user activate Premium without a payment provider so the unlock flow can be
-   *   tested end to end. It is force-disabled when NODE_ENV=production.
-   *
-   * Nothing here is ever exposed to the browser other than a boolean saying
-   * whether each path is available. No price, secret or plan can be set from
-   * the client.
+   * Read dynamically via helpers as well so automated tests can configure keys
+   * without restarting the Node process. Secrets are NEVER sent to the client.
+   */
+  razorpay: {
+    get keyId() {
+      return required('RAZORPAY_KEY_ID', '');
+    },
+    get keySecret() {
+      return required('RAZORPAY_KEY_SECRET', '');
+    },
+    get webhookSecret() {
+      return required('RAZORPAY_WEBHOOK_SECRET', '');
+    },
+    get planIdMonthly() {
+      return required('RAZORPAY_PLAN_ID_MONTHLY', '');
+    },
+    get planIdYearly() {
+      return required('RAZORPAY_PLAN_ID_YEARLY', '');
+    },
+    get apiBaseUrl() {
+      return required('RAZORPAY_API_BASE_URL', 'https://api.razorpay.com/v1');
+    },
+  },
+  /**
+   * Legacy hosted-checkout / webhook billing configuration (preserved for
+   * backwards compatibility).
    */
   billing: {
-    webhookSecret: required('BILLING_WEBHOOK_SECRET', ''),
-    checkoutUrlMonthly: required('BILLING_CHECKOUT_URL_MONTHLY', ''),
-    checkoutUrlYearly: required('BILLING_CHECKOUT_URL_YEARLY', ''),
+    get webhookSecret() {
+      return required('BILLING_WEBHOOK_SECRET', '');
+    },
+    get checkoutUrlMonthly() {
+      return required('BILLING_CHECKOUT_URL_MONTHLY', '');
+    },
+    get checkoutUrlYearly() {
+      return required('BILLING_CHECKOUT_URL_YEARLY', '');
+    },
   },
+};
+
+/** True when genuine Razorpay API credentials are configured on the server. */
+export const isRazorpayConfigured = () =>
+  Boolean(env.razorpay.keyId && env.razorpay.keySecret);
+
+/** True when Razorpay Subscriptions API plan IDs are configured. */
+export const isRazorpaySubscriptionConfigured = (interval = 'monthly') => {
+  if (!isRazorpayConfigured()) return false;
+  if (interval === 'yearly') return Boolean(env.razorpay.planIdYearly);
+  return Boolean(env.razorpay.planIdMonthly);
 };
 
 /**
  * Development-only self-service upgrade switch.
  *
- * Read at call time (not at import) so tests and local runs can toggle it, and
+ * Read at call time (not at import) so tests and local runs can toggle it,
+ * disabled automatically when genuine Razorpay credentials are configured, and
  * hard-disabled in production no matter what the environment says.
  */
 export const isDevUpgradeEnabled = () => {
   if (env.isProduction) return false;
+  if (isRazorpayConfigured()) return false;
   return !['0', 'false', 'off', 'no'].includes(String(process.env.BILLING_DEV_UPGRADE ?? 'true').toLowerCase());
 };
 
-/** True when a hosted checkout URL exists for either interval. */
+/** True when either Razorpay or a hosted checkout URL is configured. */
 export const isCheckoutConfigured = () =>
-  Boolean(env.billing.checkoutUrlMonthly || env.billing.checkoutUrlYearly);
+  isRazorpayConfigured() || Boolean(env.billing.checkoutUrlMonthly || env.billing.checkoutUrlYearly);
 
 export const checkoutUrlFor = (interval) =>
   (interval === 'yearly' ? env.billing.checkoutUrlYearly : env.billing.checkoutUrlMonthly) || '';

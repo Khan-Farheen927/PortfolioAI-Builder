@@ -38,14 +38,31 @@ const educationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const galleryImageSchema = new mongoose.Schema(
+  {
+    url: { type: String, trim: true, maxlength: 2048, required: true },
+    alt: { type: String, trim: true, maxlength: 200, default: '' },
+    caption: { type: String, trim: true, maxlength: 300, default: '' },
+  },
+  { _id: false }
+);
+
 const projectSchema = new mongoose.Schema(
   {
     name: { type: String, trim: true, maxlength: 160, default: '' },
+    category: { type: String, trim: true, maxlength: 100, default: '' },
+    shortDescription: { type: String, trim: true, maxlength: 280, default: '' },
     description: { type: String, trim: true, maxlength: 2500, default: '' },
     technologies: { type: [String], default: [] },
+    features: { type: [String], default: [] },
+    technicalDetails: { type: String, trim: true, maxlength: 3000, default: '' },
     projectUrl: { type: String, trim: true, maxlength: 2048, default: '' },
     githubUrl: { type: String, trim: true, maxlength: 2048, default: '' },
     contributions: { type: String, trim: true, maxlength: 1500, default: '' },
+    coverUrl: { type: String, trim: true, maxlength: 2048, default: '' },
+    screenshots: { type: [String], default: [] },
+    gallery: { type: [galleryImageSchema], default: [] },
+    aiGenerated: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -76,10 +93,12 @@ const analysisSchema = new mongoose.Schema(
   {
     score: { type: Number, min: 0, max: 100 },
     grade: { type: String, maxlength: 40 },
+    tier: { type: String, enum: ['basic', 'advanced'], default: 'basic' },
     categories: { type: mongoose.Schema.Types.Mixed },
     issues: { type: mongoose.Schema.Types.Mixed },
     recommendations: { type: mongoose.Schema.Types.Mixed },
     examples: { type: mongoose.Schema.Types.Mixed },
+    advancedInsights: { type: mongoose.Schema.Types.Mixed },
     source: { type: String, enum: ['rule', 'ai', 'hybrid'] },
     model: { type: String, maxlength: 120 },
     aiNotice: { type: String, maxlength: 600 },
@@ -148,6 +167,20 @@ const portfolioSchema = new mongoose.Schema(
     },
     published: { type: Boolean, default: false },
     publishedAt: { type: Date, default: null },
+    viewCount: { type: Number, default: 0, min: 0 },
+    lastViewedAt: { type: Date, default: null },
+    dailyViews: {
+      type: [
+        new mongoose.Schema(
+          {
+            date: { type: String, trim: true, maxlength: 12, required: true },
+            count: { type: Number, default: 0, min: 0 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     /** Optional public blog attached to this portfolio. */
     blog: {
       enabled: { type: Boolean, default: false },
@@ -192,6 +225,9 @@ portfolioSchema.methods.toOwnerJSON = function toOwnerJSON() {
     visibleSections: obj.visibleSections,
     published: obj.published,
     publishedAt: obj.publishedAt,
+    viewCount: obj.viewCount || 0,
+    lastViewedAt: obj.lastViewedAt || null,
+    dailyViews: Array.isArray(obj.dailyViews) ? obj.dailyViews : [],
     blog: {
       enabled: Boolean(obj.blog?.enabled),
       title: obj.blog?.title || '',
@@ -203,13 +239,83 @@ portfolioSchema.methods.toOwnerJSON = function toOwnerJSON() {
   };
 };
 
-/** Shape served by the public route: content only, never account data. */
+/**
+ * Shape served by the public route: intentionally published content only,
+ * never owner account data, analyzer diagnostics, or hidden sections.
+ */
 portfolioSchema.methods.toPublicJSON = function toPublicJSON() {
   const obj = this.toOwnerJSON();
   delete obj.analysis;
+  delete obj.createdAt;
+  delete obj.updatedAt;
+  delete obj.viewCount;
+  delete obj.lastViewedAt;
+  delete obj.dailyViews;
+
+  const hidden = new Set(
+    (obj.visibleSections || []).filter((sec) => sec && sec.visible === false).map((sec) => sec.id)
+  );
+  if (hidden.has('skills')) obj.skills = [];
+  if (hidden.has('education')) obj.education = [];
+  if (hidden.has('projects')) obj.projects = [];
+  if (hidden.has('experience')) obj.experience = [];
+  if (hidden.has('achievements')) obj.achievements = [];
+  if (hidden.has('about')) obj.profile = { ...obj.profile, bio: '' };
+  if (hidden.has('contact')) obj.profile = { ...obj.profile, contactEmail: '' };
+
+  if (!obj.blog?.enabled) {
+    obj.blog = { enabled: false, title: '', intro: '' };
+  }
+
   return {
     ...obj,
     publicUrlPath: `/p/${obj.slug}`,
+  };
+};
+
+/**
+ * Administrative metadata projection — exposes publishing status, template,
+ * owner reference, and aggregate section counts without leaking private draft
+ * prose unnecessarily.
+ */
+portfolioSchema.methods.toAdminJSON = function toAdminJSON(owner = null) {
+  const obj = this.toObject({ version: false });
+  const normalizedTemplate = TEMPLATE_IDS.includes(obj.templateId)
+    ? obj.templateId
+    : normalizeTemplateId(obj.templateId) || 'developer';
+
+  return {
+    id: this._id.toString(),
+    userId: obj.userId?.toString?.() || '',
+    owner: owner
+      ? {
+          id: owner._id?.toString?.() || owner.id || '',
+          name: owner.name || '',
+          email: owner.email || '',
+          plan: owner.plan || 'free',
+        }
+      : null,
+    title: obj.title,
+    slug: obj.slug || null,
+    templateId: normalizedTemplate,
+    published: Boolean(obj.published),
+    publishedAt: obj.publishedAt || null,
+    fullName: obj.profile?.fullName || '',
+    professionalTitle: obj.profile?.title || '',
+    blogEnabled: Boolean(obj.blog?.enabled),
+    sectionCounts: {
+      skills: (obj.skills || []).length,
+      projects: (obj.projects || []).length,
+      experience: (obj.experience || []).length,
+      education: (obj.education || []).length,
+      achievements: (obj.achievements || []).length,
+    },
+    analysisScore: obj.analysis?.score ?? null,
+    analysisGrade: obj.analysis?.grade ?? null,
+    viewCount: obj.viewCount || 0,
+    publicUrlPath: obj.published && obj.slug ? `/p/${obj.slug}` : null,
+    createdAt: obj.createdAt,
+    updatedAt: obj.updatedAt,
   };
 };
 

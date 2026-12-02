@@ -74,6 +74,7 @@ export default function usePricing() {
   return {
     pricing: data?.pricing || null,
     plans: data?.plans || [],
+    tiers: data?.tiers || [],
     billing: data?.billing || null,
     loading,
     error,

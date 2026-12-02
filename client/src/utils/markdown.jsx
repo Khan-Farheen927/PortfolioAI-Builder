@@ -1,13 +1,29 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
+import { ImageLightbox } from '../components/ui/ImageLightbox.jsx';
 
 /**
- * Small, deliberately limited Markdown renderer for blog posts.
- *
- * Supports headings, bold/italic/code, links, unordered/ordered lists,
- * blockquotes, fenced code blocks and paragraphs. Input is already stripped of
- * HTML tags by the API, and nothing here uses dangerouslySetInnerHTML, so a
- * post can never inject markup.
+ * Safe, zero-dangerouslySetInnerHTML Markdown renderer for blog posts.
+ * Supports headings, bold/italic/code, links, inline figure images, fenced
+ * `gallery` image grids with lightbox support, lists, blockquotes, and code blocks.
  */
+
+const isSafeImageUrl = (raw = '') => {
+  const url = String(raw || '').trim();
+  if (/^\/api\/uploads\/[a-f0-9]{24}$/i.test(url)) return true;
+  if (/^\/images\/[a-zA-Z0-9._/-]+$/i.test(url) && !url.includes('..')) return true;
+  if (/^https?:\/\/[^\s"<>]+$/i.test(url)) return true;
+  return false;
+};
+
+const parseImageLine = (line = '') => {
+  const match = line
+    .trim()
+    .match(/^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]*)")?\)$/);
+  if (!match) return null;
+  const [, alt = '', url = '', caption = ''] = match;
+  if (!isSafeImageUrl(url)) return null;
+  return { url, alt: alt.trim(), caption: caption.trim() };
+};
 
 const renderInline = (text, keyPrefix) => {
   const tokens = [];
@@ -39,6 +55,8 @@ const renderInline = (text, keyPrefix) => {
 };
 
 export default function Markdown({ content = '' }) {
+  const [lightboxState, setLightboxState] = useState({ open: false, images: [], index: 0 });
+
   const lines = String(content).replace(/\r\n/g, '\n').split('\n');
   const blocks = [];
   let index = 0;
@@ -51,19 +69,80 @@ export default function Markdown({ content = '' }) {
       continue;
     }
 
+    // Fenced gallery block or code block
     if (line.startsWith('```')) {
-      const code = [];
+      const fenceLang = line.slice(3).trim().toLowerCase();
+      const bodyLines = [];
       index += 1;
       while (index < lines.length && !lines[index].startsWith('```')) {
-        code.push(lines[index]);
+        bodyLines.push(lines[index]);
         index += 1;
       }
       index += 1;
+
+      if (fenceLang === 'gallery') {
+        const galleryItems = bodyLines
+          .map((row) => {
+            const [rawUrl = '', rawAlt = '', rawCaption = ''] = row.split('|');
+            const url = rawUrl.trim();
+            if (!isSafeImageUrl(url)) return null;
+            return { url, alt: rawAlt.trim(), caption: rawCaption.trim() };
+          })
+          .filter(Boolean);
+
+        if (galleryItems.length > 0) {
+          blocks.push(
+            <div key={`gal-${index}`} className="md-gallery-grid">
+              {galleryItems.map((img, gIdx) => (
+                <figure
+                  key={`${img.url}-${gIdx}`}
+                  className="md-gallery-item"
+                  onClick={() =>
+                    setLightboxState({ open: true, images: galleryItems, index: gIdx })
+                  }
+                >
+                  <img
+                    src={img.url}
+                    alt={img.alt || img.caption || `Gallery image ${gIdx + 1}`}
+                    loading="lazy"
+                  />
+                  {img.caption && <figcaption>{img.caption}</figcaption>}
+                </figure>
+              ))}
+            </div>
+          );
+          continue;
+        }
+      }
+
       blocks.push(
         <pre key={`code-${index}`}>
-          <code>{code.join('\n')}</code>
+          <code>{bodyLines.join('\n')}</code>
         </pre>
       );
+      continue;
+    }
+
+    // Standalone figure image line: ![alt](url "caption")
+    const imgMatch = parseImageLine(line);
+    if (imgMatch) {
+      blocks.push(
+        <figure
+          key={`img-${index}`}
+          className="md-figure"
+          onClick={() =>
+            setLightboxState({ open: true, images: [imgMatch], index: 0 })
+          }
+        >
+          <img
+            src={imgMatch.url}
+            alt={imgMatch.alt || imgMatch.caption || 'Article illustration'}
+            loading="lazy"
+          />
+          {imgMatch.caption && <figcaption>{imgMatch.caption}</figcaption>}
+        </figure>
+      );
+      index += 1;
       continue;
     }
 
@@ -82,7 +161,9 @@ export default function Markdown({ content = '' }) {
         quote.push(lines[index].slice(2));
         index += 1;
       }
-      blocks.push(<blockquote key={`q-${index}`}>{renderInline(quote.join(' '), `q${index}`)}</blockquote>);
+      blocks.push(
+        <blockquote key={`q-${index}`}>{renderInline(quote.join(' '), `q${index}`)}</blockquote>
+      );
       continue;
     }
 
@@ -124,17 +205,30 @@ export default function Markdown({ content = '' }) {
       lines[index].trim() &&
       !lines[index].startsWith('```') &&
       !lines[index].startsWith('> ') &&
+      !parseImageLine(lines[index]) &&
       !/^#{1,4}\s+/.test(lines[index]) &&
       !/^[-*]\s+/.test(lines[index]) &&
       !/^\d+\.\s+/.test(lines[index])
     ) {
-      paragraph.push(lines[index]);
+      paragraph.push(lines[index].trim());
       index += 1;
     }
-    blocks.push(<p key={`p-${index}`}>{renderInline(paragraph.join(' '), `p${index}`)}</p>);
+    blocks.push(
+      <p key={`p-${index}`}>{renderInline(paragraph.join(' '), `p${index}`)}</p>
+    );
   }
 
-  return <div className="prose-blog">{blocks}</div>;
+  return (
+    <div className="prose-blog markdown-body">
+      {blocks}
+      <ImageLightbox
+        open={lightboxState.open}
+        images={lightboxState.images}
+        initialIndex={lightboxState.index}
+        onClose={() => setLightboxState((s) => ({ ...s, open: false }))}
+      />
+    </div>
+  );
 }
 
 export const estimateReadingTime = (content = '') => {

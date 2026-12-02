@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Calendar, Clock, Loader2, Lock, RefreshCw, Search } from 'lucide-react';
 import Markdown, { estimateReadingTime } from '../utils/markdown.jsx';
+import { ImageLightbox } from '../components/ui/ImageLightbox.jsx';
 import { publicBlogService } from '../services/blogService.js';
 import { portfolioService } from '../services/portfolioService.js';
 import { formatDate } from '../utils/format.js';
@@ -202,6 +203,7 @@ export function PublicBlogPost() {
   const [portfolio, setPortfolio] = useState(null);
   const [post, setPost] = useState(null);
   const [status, setStatus] = useState('loading');
+  const [lightboxState, setLightboxState] = useState({ open: false, images: [], index: 0 });
 
   const load = useCallback(async () => {
     setStatus('loading');
@@ -261,8 +263,15 @@ export function PublicBlogPost() {
         {post.coverUrl ? (
           <img
             src={post.coverUrl}
-            alt=""
-            className="mt-6 aspect-[16/8] w-full rounded-lg object-cover"
+            alt={post.title || ''}
+            onClick={() =>
+              setLightboxState({
+                open: true,
+                images: [{ url: post.coverUrl, alt: post.title || '', caption: '' }],
+                index: 0,
+              })
+            }
+            className="mt-6 aspect-[16/8] w-full cursor-zoom-in rounded-lg object-cover"
             onError={(event) => {
               event.currentTarget.style.display = 'none';
             }}
@@ -276,6 +285,31 @@ export function PublicBlogPost() {
         <div className="prose-blog mt-7">
           <Markdown content={post.content} />
         </div>
+        {Array.isArray(post.gallery) && post.gallery.length > 0 ? (
+          <section className="mt-10 border-t border-line pt-7">
+            <h2 className="mb-4 text-base font-semibold tracking-tight text-ink">
+              Image Gallery ({post.gallery.length})
+            </h2>
+            <div className="md-gallery-grid">
+              {post.gallery.map((g, gIdx) => (
+                <figure
+                  key={`${g.url}-${gIdx}`}
+                  className="md-gallery-item"
+                  onClick={() =>
+                    setLightboxState({ open: true, images: post.gallery, index: gIdx })
+                  }
+                >
+                  <img
+                    src={g.url}
+                    alt={g.alt || g.caption || `${post.title} image ${gIdx + 1}`}
+                    loading="lazy"
+                  />
+                  {g.caption ? <figcaption>{g.caption}</figcaption> : null}
+                </figure>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {post.tags?.length ? (
           <ul className="mt-8 flex flex-wrap gap-1.5">
             {post.tags.map((tag) => (
@@ -286,6 +320,12 @@ export function PublicBlogPost() {
           </ul>
         ) : null}
       </article>
+      <ImageLightbox
+        open={lightboxState.open}
+        images={lightboxState.images}
+        initialIndex={lightboxState.index}
+        onClose={() => setLightboxState((s) => ({ ...s, open: false }))}
+      />
     </Shell>
   );
 }

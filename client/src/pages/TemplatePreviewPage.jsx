@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Lock, Monitor, Smartphone, Tablet } from 'lucide-react';
 import TemplateLivePreview from '../components/templates/TemplateLivePreview.jsx';
 import PremiumDialog from '../components/templates/PremiumDialog.jsx';
 import TemplateCard from '../components/templates/TemplateCard.jsx';
 import { TemplatePreviewModal } from '../components/templates/TemplateCard.jsx';
-import { TEMPLATE_CATALOGUE, getCatalogueTemplate } from '../data/templateCatalogue.js';
+import useTemplateCatalogue from '../hooks/useTemplateCatalogue.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useAlexa } from '../context/AlexaContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { portfolioService } from '../services/portfolioService.js';
 import { ApiError } from '../services/api.js';
@@ -22,19 +23,50 @@ export default function TemplatePreviewPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const { user, isPremium } = useAuth();
-  const template = getCatalogueTemplate(id);
+  const { registerWorkspaceContext } = useAlexa();
+  const catalogue = useTemplateCatalogue();
+  const template = useMemo(() => catalogue.find((item) => item.id === id) || null, [catalogue, id]);
 
   const [device, setDevice] = useState('desktop');
   const [creating, setCreating] = useState(false);
   const [upgradeFor, setUpgradeFor] = useState(null);
+  const [slotUpgradeOpen, setSlotUpgradeOpen] = useState(false);
   const [modalPreview, setModalPreview] = useState(null);
+  const [existingPortfolios, setExistingPortfolios] = useState([]);
+
+  useEffect(() => {
+    if (!template) return undefined;
+    return registerWorkspaceContext({
+      pageContext: {
+        templateId: template.id,
+        templateName: template.name,
+        templateCategory: template.category,
+      },
+    });
+  }, [template, registerWorkspaceContext]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    portfolioService
+      .list({ sort: 'updated' })
+      .then((data) => {
+        if (active) setExistingPortfolios(data?.portfolios || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const related = useMemo(() => {
     if (!template) return [];
-    return TEMPLATE_CATALOGUE.filter(
-      (item) => item.id !== template.id && (item.layout === template.layout || item.style === template.style)
-    ).slice(0, 3);
-  }, [template]);
+    return catalogue
+      .filter(
+        (item) => item.id !== template.id && (item.layout === template.layout || item.style === template.style)
+      )
+      .slice(0, 3);
+  }, [catalogue, template]);
 
   if (!template) {
     return (
@@ -67,15 +99,28 @@ export default function TemplatePreviewPage() {
     }
     setCreating(true);
     try {
-      const data = await portfolioService.create({
-        templateId: nextTemplate.id,
-        title: `${nextTemplate.name} portfolio`,
-      });
-      toast.success(`${nextTemplate.name} selected.`, { description: 'Opening the editor with your new draft.' });
-      navigate(`/dashboard/portfolio/${data.portfolio.id}/edit`);
+      const targetPortfolio = existingPortfolios[0];
+      if (targetPortfolio?.id) {
+        await portfolioService.selectTemplate(targetPortfolio.id, nextTemplate.id);
+        toast.success(`Switched to ${nextTemplate.name}`, {
+          description: 'All your existing portfolio content, photos, and projects were preserved.',
+        });
+        navigate(`/dashboard/portfolio/${targetPortfolio.id}/edit`);
+      } else {
+        const data = await portfolioService.create({
+          templateId: nextTemplate.id,
+          title: `${nextTemplate.name} portfolio`,
+        });
+        toast.success(`${nextTemplate.name} selected.`, { description: 'Opening the editor with your new draft.' });
+        navigate(`/dashboard/portfolio/${data.portfolio.id}/edit`);
+      }
     } catch (error) {
       if (error instanceof ApiError && error.code === 'PREMIUM_REQUIRED') {
-        setUpgradeFor(nextTemplate);
+        if (nextTemplate.tier === 'premium') {
+          setUpgradeFor(nextTemplate);
+        } else {
+          setSlotUpgradeOpen(true);
+        }
       } else {
         toast.error(error.message || 'Could not create a portfolio with that template.');
       }
@@ -269,7 +314,20 @@ export default function TemplatePreviewPage() {
         useLabel="Use this template"
         busy={creating}
       />
-      <PremiumDialog template={upgradeFor} open={Boolean(upgradeFor)} onClose={() => setUpgradeFor(null)} />
+      <PremiumDialog
+        template={upgradeFor}
+        open={Boolean(upgradeFor) || slotUpgradeOpen}
+        onClose={() => {
+          setUpgradeFor(null);
+          setSlotUpgradeOpen(false);
+        }}
+        featureTitle={slotUpgradeOpen ? 'Create Multiple Portfolios' : undefined}
+        featureDescription={
+          slotUpgradeOpen
+            ? 'Free accounts include 1 portfolio. Upgrade to PortiAI Premium to create and manage unlimited portfolios across all 106 designs.'
+            : undefined
+        }
+      />
     </div>
   );
 }

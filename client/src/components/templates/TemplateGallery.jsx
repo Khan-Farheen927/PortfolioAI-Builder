@@ -24,6 +24,7 @@ import {
 import { useToast } from '../../context/ToastContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import useDebouncedValue from '../../hooks/useDebouncedValue.js';
+import useTemplateCatalogue from '../../hooks/useTemplateCatalogue.js';
 import { portfolioService } from '../../services/portfolioService.js';
 import { ApiError } from '../../services/api.js';
 
@@ -39,6 +40,7 @@ export default function TemplateGallery({
   mode = 'workspace',
   variant = 'page',
   usedTemplateIds = [],
+  existingPortfolios = null,
   onChanged,
   onSelect,
   initialFilters,
@@ -52,13 +54,45 @@ export default function TemplateGallery({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [preview, setPreview] = useState(null);
   const [upgradeFor, setUpgradeFor] = useState(null);
+  const [slotUpgradeOpen, setSlotUpgradeOpen] = useState(false);
   const [creatingId, setCreatingId] = useState('');
+  const [fetchedPortfolios, setFetchedPortfolios] = useState([]);
+  const [targetPortfolioId, setTargetPortfolioId] = useState('auto');
+
+  useEffect(() => {
+    if (!user || Array.isArray(existingPortfolios)) return;
+    let active = true;
+    portfolioService
+      .list({ sort: 'updated' })
+      .then((data) => {
+        if (active) setFetchedPortfolios(data?.portfolios || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user, existingPortfolios]);
+
+  const userPortfolios = Array.isArray(existingPortfolios) ? existingPortfolios : fetchedPortfolios;
+  const resolvedTargetId = useMemo(() => {
+    if (targetPortfolioId === '__new__') return '';
+    if (targetPortfolioId !== 'auto' && userPortfolios.some((p) => p.id === targetPortfolioId)) {
+      return targetPortfolioId;
+    }
+    return userPortfolios[0]?.id || '';
+  }, [targetPortfolioId, userPortfolios]);
+
+  const activePortfolio = useMemo(
+    () => userPortfolios.find((p) => p.id === resolvedTargetId) || null,
+    [userPortfolios, resolvedTargetId]
+  );
 
   const debouncedSearch = useDebouncedValue(filters.search, 180);
+  const liveCatalogue = useTemplateCatalogue();
 
   const results = useMemo(
-    () => filterTemplates(TEMPLATE_CATALOGUE, { ...filters, search: debouncedSearch }),
-    [filters, debouncedSearch]
+    () => filterTemplates(liveCatalogue, { ...filters, search: debouncedSearch }),
+    [liveCatalogue, filters, debouncedSearch]
   );
 
   // Any change to the query restarts the progressive reveal.
@@ -69,7 +103,11 @@ export default function TemplateGallery({
   const visible = results.slice(0, visibleCount);
   const hasMore = visibleCount < results.length;
   const filtersApplied = activeFilterCount(filters);
-  const used = useMemo(() => new Set(usedTemplateIds), [usedTemplateIds]);
+  const used = useMemo(() => {
+    const ids = new Set(usedTemplateIds);
+    if (activePortfolio?.templateId) ids.add(activePortfolio.templateId);
+    return ids;
+  }, [usedTemplateIds, activePortfolio]);
 
   const update = (patch) => setFilters((current) => ({ ...current, ...patch }));
   const resetFilters = () => setFilters({ ...DEFAULT_FILTERS });
@@ -90,7 +128,7 @@ export default function TemplateGallery({
         return;
       }
 
-      if (mode === 'marketing' && !user) {
+      if (!user) {
         setPreview(null);
         navigate(`/signup?template=${encodeURIComponent(template.id)}`);
         return;
@@ -98,25 +136,38 @@ export default function TemplateGallery({
 
       setCreatingId(template.id);
       try {
-        const data = await portfolioService.create({
-          templateId: template.id,
-          title: `${template.name} portfolio`,
-        });
-        toast.success(`${template.name} selected.`, { description: 'Opening the editor with your new draft.' });
-        onChanged?.(data.portfolio);
-        navigate(`/dashboard/portfolio/${data.portfolio.id}/edit${tab ? `?tab=${tab}` : ''}`);
+        if (resolvedTargetId) {
+          const data = await portfolioService.selectTemplate(resolvedTargetId, template.id);
+          toast.success(`Switched to ${template.name}`, {
+            description: '100% of your existing portfolio content, photos, and projects were preserved.',
+          });
+          onChanged?.(data.portfolio);
+          navigate(`/dashboard/portfolio/${resolvedTargetId}/edit${tab ? `?tab=${tab}` : ''}`);
+        } else {
+          const data = await portfolioService.create({
+            templateId: template.id,
+            title: `${template.name} portfolio`,
+          });
+          toast.success(`${template.name} selected.`, { description: 'Opening the editor with your new draft.' });
+          onChanged?.(data.portfolio);
+          navigate(`/dashboard/portfolio/${data.portfolio.id}/edit${tab ? `?tab=${tab}` : ''}`);
+        }
       } catch (error) {
         if (error instanceof ApiError && error.code === 'PREMIUM_REQUIRED') {
-          setUpgradeFor(template);
+          if (template.tier === 'premium') {
+            setUpgradeFor(template);
+          } else {
+            setSlotUpgradeOpen(true);
+          }
         } else {
-          toast.error(error.message || 'Could not create a portfolio with that template.');
+          toast.error(error.message || 'Could not apply that template.');
         }
       } finally {
         setCreatingId('');
         setPreview(null);
       }
     },
-    [isLocked, mode, navigate, onChanged, onSelect, toast, user]
+    [isLocked, navigate, onChanged, onSelect, resolvedTargetId, toast, user]
   );
 
   const previewLocked = preview ? isLocked(preview) : false;
@@ -124,6 +175,31 @@ export default function TemplateGallery({
 
   return (
     <div className={className}>
+      {user && userPortfolios.length > 0 && !onSelect && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-2.5 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-ink">Apply selected template to:</span>
+            <select
+              value={resolvedTargetId || '__new__'}
+              onChange={(e) => setTargetPortfolioId(e.target.value)}
+              aria-label="Target portfolio for template selection"
+              className="rounded-md border border-line bg-canvas px-2.5 py-1 text-[12.5px] font-medium text-ink"
+            >
+              {userPortfolios.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title} (keeps all existing content)
+                </option>
+              ))}
+              <option value="__new__">+ Create a brand-new empty portfolio</option>
+            </select>
+          </div>
+          {activePortfolio && (
+            <span className="text-[11.5px] text-muted">
+              Active template: <strong className="text-ink">{activePortfolio.templateId}</strong> · Content preserved automatically
+            </span>
+          )}
+        </div>
+      )}
       {/* -------------------------------------------------- Category tabs */}
       <div
         className="-mx-1 flex gap-5 overflow-x-auto border-b border-line px-1 scrollbar-none"
@@ -387,12 +463,25 @@ export default function TemplateGallery({
 
       <PremiumDialog
         template={upgradeFor}
-        open={Boolean(upgradeFor)}
-        onClose={() => setUpgradeFor(null)}
-        onBrowseFree={() => {
-          update({ access: 'free' });
+        open={Boolean(upgradeFor) || slotUpgradeOpen}
+        onClose={() => {
           setUpgradeFor(null);
+          setSlotUpgradeOpen(false);
         }}
+        featureTitle={slotUpgradeOpen ? 'Create Multiple Portfolios' : undefined}
+        featureDescription={
+          slotUpgradeOpen
+            ? 'Free accounts include 1 portfolio (you can switch its template anytime inside the Editor). Upgrade to PortiAI Premium to create and manage unlimited portfolios.'
+            : undefined
+        }
+        onBrowseFree={
+          upgradeFor
+            ? () => {
+                update({ access: 'free' });
+                setUpgradeFor(null);
+              }
+            : undefined
+        }
       />
     </div>
   );

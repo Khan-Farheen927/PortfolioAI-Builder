@@ -12,6 +12,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 
 const MOCK_PORT = 8971;
@@ -148,6 +149,41 @@ const startGeminiStub = () =>
           });
         }
 
+        if (geminiStub.mode === 'project-builder') {
+          return send(200, {
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        title: 'Realtime Incident Status Hub',
+                        alternativeTitles: ['PulseStatus API', 'OpsBeacon Status Page'],
+                        tagline: 'Self-hosted incident status page and webhook notifier built on Node.js and React.',
+                        description:
+                          'A full-stack status monitoring dashboard where engineering teams publish incident updates, track uptime checks, and notify subscribers via signed webhooks.',
+                        features: [
+                          'Component-level health status indicators with incident timelines',
+                          'HMAC-signed webhook delivery with retry backoff',
+                          'Role-based operator dashboard secured with HTTP-only JWT sessions',
+                        ],
+                        technologies: ['React', 'Node.js', 'Express', 'MongoDB'],
+                        technicalDetails:
+                          'Uses Express REST controllers with Zod payload schemas, Mongoose indexed collections for incident timelines, and React optimistic updates.',
+                        contributions:
+                          'Designed the incident schema, webhook HMAC signer, and responsive public status timeline.',
+                        documentation:
+                          '# Realtime Incident Status Hub\n\n## Overview\nSelf-hosted status page and incident timeline.\n\n## Features\n- Signed webhooks\n- Incident history',
+                      }),
+                    },
+                  ],
+                },
+                finishReason: 'STOP',
+              },
+            ],
+          });
+        }
+
         if (geminiStub.mode === 'analysis-malformed') {
           return send(200, {
             candidates: [{ content: { parts: [{ text: '{ this is not valid json' }] }, finishReason: 'STOP' }],
@@ -204,6 +240,7 @@ process.env.GEMINI_API_BASE_URL = `http://127.0.0.1:${MOCK_PORT}`;
 process.env.GEMINI_TIMEOUT_MS = '5000';
 process.env.AI_DAILY_REQUEST_CAP = '50';
 process.env.AI_RATE_LIMIT_PER_MIN = '500'; // the suite fires many AI calls quickly
+process.env.API_RATE_LIMIT_PER_MIN = '1500'; // 90+ end-to-end tests share one loopback IP
 
 const { connectDatabase, disconnectDatabase } = await import('../src/config/db.js');
 const { createApp } = await import('../src/app.js');
@@ -555,26 +592,43 @@ await test('search and status filters work', async () => {
   assert.equal(published.body.data.portfolios.length, 0);
 });
 
-await test('duplicate creates an independent copy without publishing it', async () => {
-  const res = await alice.post(`/portfolios/${alicePortfolioId}/duplicate`);
-  assert.equal(res.status, 201);
-  const copy = res.body.data.portfolio;
-  assert.match(copy.title, /\(copy\)/);
-  assert.equal(copy.published, false);
-  assert.notEqual(copy.id, alicePortfolioId);
-  assert.notEqual(copy.slug, aliceSlug);
+await test('a free account is limited to 1 portfolio until upgraded, while premium can duplicate freely', async () => {
+  const blockedDup = await alice.post(`/portfolios/${alicePortfolioId}/duplicate`);
+  assert.equal(blockedDup.status, 403);
+  assert.equal(blockedDup.body.error.code, 'PREMIUM_REQUIRED');
 
-  const list = await alice.get('/portfolios');
-  assert.equal(list.body.data.portfolios.length, 2);
+  const blockedCreate = await alice.post('/portfolios', { title: 'Second free attempt' });
+  assert.equal(blockedCreate.status, 403);
+  assert.equal(blockedCreate.body.error.code, 'PREMIUM_REQUIRED');
 
-  // Editing the copy must not touch the original.
-  await alice.put(`/portfolios/${copy.id}`, { title: 'Only the copy' });
-  const original = await alice.get(`/portfolios/${alicePortfolioId}`);
-  assert.equal(original.body.data.portfolio.title, 'Internship portfolio');
+  const { User } = await import('../src/models/User.js');
+  await User.updateOne({ email: aliceEmail }, { $set: { plan: 'premium', premiumSince: new Date(), premiumSource: 'grant' } });
+  try {
+    const res = await alice.post(`/portfolios/${alicePortfolioId}/duplicate`);
+    assert.equal(res.status, 201);
+    const copy = res.body.data.portfolio;
+    assert.match(copy.title, /\(copy\)/);
+    assert.equal(copy.published, false);
+    assert.notEqual(copy.id, alicePortfolioId);
+    assert.notEqual(copy.slug, aliceSlug);
 
-  const removed = await alice.delete(`/portfolios/${copy.id}`);
-  assert.equal(removed.status, 200);
-  assert.equal((await alice.get(`/portfolios/${copy.id}`)).status, 404);
+    const list = await alice.get('/portfolios');
+    assert.equal(list.body.data.portfolios.length, 2);
+
+    // Editing the copy must not touch the original.
+    await alice.put(`/portfolios/${copy.id}`, { title: 'Only the copy' });
+    const original = await alice.get(`/portfolios/${alicePortfolioId}`);
+    assert.equal(original.body.data.portfolio.title, 'Internship portfolio');
+
+    const removed = await alice.delete(`/portfolios/${copy.id}`);
+    assert.equal(removed.status, 200);
+    assert.equal((await alice.get(`/portfolios/${copy.id}`)).status, 404);
+  } finally {
+    await User.updateOne(
+      { email: aliceEmail },
+      { $set: { plan: 'free', premiumUntil: null, premiumSince: null, premiumSource: 'none' } }
+    );
+  }
 });
 
 await test('template switching keeps content intact', async () => {
@@ -588,39 +642,48 @@ await test('template switching keeps content intact', async () => {
 });
 
 await test('template selection regression: creation, normalization, and safe fallback across all templates', async () => {
-  // Test creation with explicit registered IDs, each applying its own default accent
-  const expectedAccents = {
-    developer: '#2563eb',
-    dark: '#8ab4f8',
-    designer: '#8a4b32',
-    student: '#2f6f8f',
-    freelancer: '#215b7a',
-    executive: '#8a6a3b',
-  };
-  for (const [templateId, accent] of Object.entries(expectedAccents)) {
-    const res = await alice.post('/portfolios', { title: `Test ${templateId}`, templateId });
-    assert.equal(res.status, 201);
-    assert.equal(res.body.data.portfolio.templateId, templateId);
-    assert.equal(res.body.data.portfolio.theme.accent, accent);
-    await alice.delete(`/portfolios/${res.body.data.portfolio.id}`);
+  const { User } = await import('../src/models/User.js');
+  await User.updateOne({ email: aliceEmail }, { $set: { plan: 'premium', premiumSince: new Date(), premiumSource: 'grant' } });
+  try {
+    // Test creation with explicit registered IDs, each applying its own default accent
+    const expectedAccents = {
+      developer: '#2563eb',
+      dark: '#8ab4f8',
+      designer: '#8a4b32',
+      student: '#2f6f8f',
+      freelancer: '#215b7a',
+      executive: '#8a6a3b',
+    };
+    for (const [templateId, accent] of Object.entries(expectedAccents)) {
+      const res = await alice.post('/portfolios', { title: `Test ${templateId}`, templateId });
+      assert.equal(res.status, 201);
+      assert.equal(res.body.data.portfolio.templateId, templateId);
+      assert.equal(res.body.data.portfolio.theme.accent, accent);
+      await alice.delete(`/portfolios/${res.body.data.portfolio.id}`);
+    }
+
+    // Test aliases and casing
+    const devAlias = await alice.post('/portfolios', { templateId: 'developer-portfolio' });
+    assert.equal(devAlias.status, 201);
+    assert.equal(devAlias.body.data.portfolio.templateId, 'developer');
+    await alice.delete(`/portfolios/${devAlias.body.data.portfolio.id}`);
+
+    const edUpper = await alice.post('/portfolios', { templateId: 'DESIGNER' });
+    assert.equal(edUpper.status, 201);
+    assert.equal(edUpper.body.data.portfolio.templateId, 'designer');
+    await alice.delete(`/portfolios/${edUpper.body.data.portfolio.id}`);
+
+    // Test invalid templateId falls back safely to the default without crashing
+    const invalidRes = await alice.post('/portfolios', { templateId: 'nonexistent-template-id' });
+    assert.equal(invalidRes.status, 201);
+    assert.equal(invalidRes.body.data.portfolio.templateId, 'developer');
+    await alice.delete(`/portfolios/${invalidRes.body.data.portfolio.id}`);
+  } finally {
+    await User.updateOne(
+      { email: aliceEmail },
+      { $set: { plan: 'free', premiumUntil: null, premiumSince: null, premiumSource: 'none' } }
+    );
   }
-
-  // Test aliases and casing
-  const devAlias = await alice.post('/portfolios', { templateId: 'developer-portfolio' });
-  assert.equal(devAlias.status, 201);
-  assert.equal(devAlias.body.data.portfolio.templateId, 'developer');
-  await alice.delete(`/portfolios/${devAlias.body.data.portfolio.id}`);
-
-  const edUpper = await alice.post('/portfolios', { templateId: 'DESIGNER' });
-  assert.equal(edUpper.status, 201);
-  assert.equal(edUpper.body.data.portfolio.templateId, 'designer');
-  await alice.delete(`/portfolios/${edUpper.body.data.portfolio.id}`);
-
-  // Test invalid templateId falls back safely to the default without crashing
-  const invalidRes = await alice.post('/portfolios', { templateId: 'nonexistent-template-id' });
-  assert.equal(invalidRes.status, 201);
-  assert.equal(invalidRes.body.data.portfolio.templateId, 'developer');
-  await alice.delete(`/portfolios/${invalidRes.body.data.portfolio.id}`);
 
   // Test PUT with invalid templateId does not wipe existing valid templateId
   const setDev = await alice.put(`/portfolios/${alicePortfolioId}`, { templateId: 'developer' });
@@ -855,11 +918,12 @@ await test('a second user cannot read, update, duplicate, publish or delete anot
 suite('Publishing and the public route');
 
 await test('publishing an incomplete portfolio is refused with a useful message', async () => {
-  const empty = await alice.post('/portfolios', {});
-  const res = await alice.patch(`/portfolios/${empty.body.data.portfolio.id}/publish`, { published: true });
+  const empty = await bob.post('/portfolios', {});
+  assert.equal(empty.status, 201);
+  const res = await bob.patch(`/portfolios/${empty.body.data.portfolio.id}/publish`, { published: true });
   assert.equal(res.status, 400);
   assert.match(res.body.error.message, /Before publishing/i);
-  await alice.delete(`/portfolios/${empty.body.data.portfolio.id}`);
+  await bob.delete(`/portfolios/${empty.body.data.portfolio.id}`);
 });
 
 await test('publish sets status, timestamp and a URL-safe slug', async () => {
@@ -891,19 +955,21 @@ await test('unpublishing removes public access immediately', async () => {
 });
 
 await test('slugs stay unique across portfolios', async () => {
-  const second = await alice.post('/portfolios', {});
-  await alice.put(`/portfolios/${second.body.data.portfolio.id}`, samplePortfolio);
-  const res = await alice.patch(`/portfolios/${second.body.data.portfolio.id}/publish`, { published: true });
+  const second = await bob.post('/portfolios', {});
+  assert.equal(second.status, 201);
+  await bob.put(`/portfolios/${second.body.data.portfolio.id}`, samplePortfolio);
+  const res = await bob.patch(`/portfolios/${second.body.data.portfolio.id}/publish`, { published: true });
   assert.equal(res.status, 200);
   assert.notEqual(res.body.data.portfolio.slug, aliceSlug);
-  await alice.delete(`/portfolios/${second.body.data.portfolio.id}`);
+  await bob.delete(`/portfolios/${second.body.data.portfolio.id}`);
 });
 
 await test('guessing a draft slug does not work', async () => {
-  const draft = await alice.post('/portfolios', {});
+  const draft = await bob.post('/portfolios', {});
+  assert.equal(draft.status, 201);
   const res = await createClient().get(`/public/${draft.body.data.portfolio.slug}`);
   assert.equal(res.status, 404);
-  await alice.delete(`/portfolios/${draft.body.data.portfolio.id}`);
+  await bob.delete(`/portfolios/${draft.body.data.portfolio.id}`);
 });
 
 /* ------------------------------------------------------------------ */
@@ -1007,22 +1073,50 @@ await test('editing content marks the stored analysis as stale', async () => {
   await alice.put(`/portfolios/${alicePortfolioId}`, samplePortfolio);
 });
 
-await test('AI feedback is layered on top when the provider works', async () => {
+await test('Free accounts receive basic rule-based analysis while Premium receives AI hybrid + readiness diagnostics', async () => {
   geminiStub.mode = 'analysis';
-  const res = await alice.post(`/portfolios/${alicePortfolioId}/analyze`, { force: true });
-  assert.equal(res.status, 200);
-  const analysis = res.body.data.analysis;
-  assert.equal(analysis.source, 'hybrid');
-  assert.ok(analysis.issues.some((issue) => issue.fromAi), 'AI issues should be labelled');
-  assert.ok(res.body.data.aiUsed);
+  const freeRes = await alice.post(`/portfolios/${alicePortfolioId}/analyze`, { force: true, useAi: true });
+  assert.equal(freeRes.status, 200);
+  assert.equal(freeRes.body.data.analysis.source, 'rule');
+  assert.equal(freeRes.body.data.analysis.tier, 'basic');
+  assert.equal(freeRes.body.data.aiUsed, false);
+
+  const { User } = await import('../src/models/User.js');
+  await User.updateOne({ email: aliceEmail }, { $set: { plan: 'premium', premiumSince: new Date(), premiumSource: 'grant' } });
+  try {
+    const res = await alice.post(`/portfolios/${alicePortfolioId}/analyze`, { force: true });
+    assert.equal(res.status, 200);
+    const analysis = res.body.data.analysis;
+    assert.equal(analysis.source, 'hybrid');
+    assert.equal(analysis.tier, 'advanced');
+    assert.ok(analysis.advancedInsights, 'Premium analysis includes advancedInsights');
+    assert.ok(typeof analysis.advancedInsights.readinessLabel === 'string');
+    assert.ok(typeof analysis.advancedInsights.readinessScore === 'number');
+    assert.ok(analysis.issues.some((issue) => issue.fromAi), 'AI issues should be labelled');
+    assert.ok(res.body.data.aiUsed);
+  } finally {
+    await User.updateOne(
+      { email: aliceEmail },
+      { $set: { plan: 'free', premiumUntil: null, premiumSince: null, premiumSource: 'none' } }
+    );
+  }
 });
 
-await test('malformed AI analysis does not break the response', async () => {
-  geminiStub.mode = 'analysis-malformed';
-  const res = await alice.post(`/portfolios/${alicePortfolioId}/analyze`, { force: true, useAi: true });
-  assert.equal(res.status, 200);
-  assert.equal(res.body.data.analysis.source, 'rule');
-  assert.ok(res.body.data.notice);
+await test('malformed AI analysis on Premium falls back cleanly without breaking the response', async () => {
+  const { User } = await import('../src/models/User.js');
+  await User.updateOne({ email: aliceEmail }, { $set: { plan: 'premium', premiumSince: new Date(), premiumSource: 'grant' } });
+  try {
+    geminiStub.mode = 'analysis-malformed';
+    const res = await alice.post(`/portfolios/${alicePortfolioId}/analyze`, { force: true, useAi: true });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.analysis.source, 'rule');
+    assert.ok(res.body.data.notice);
+  } finally {
+    await User.updateOne(
+      { email: aliceEmail },
+      { $set: { plan: 'free', premiumUntil: null, premiumSince: null, premiumSource: 'none' } }
+    );
+  }
 });
 
 await test('analysis can be forced to skip AI entirely', async () => {
@@ -1089,6 +1183,9 @@ await test('account deletion removes the user and their portfolios', async () =>
 /* Template registry (six design systems)                              */
 /* ------------------------------------------------------------------ */
 suite('Template registry');
+
+// Upgrade alice via dev checkout so multi-portfolio registry & blog tests can create multiple portfolios cleanly
+await alice.post('/subscription/checkout', { interval: 'monthly' });
 
 await test('all six template ids are accepted and normalised on create', async () => {
   const ids = ['developer', 'dark', 'designer', 'student', 'freelancer', 'executive'];
@@ -1419,6 +1516,1210 @@ await test('without GEMINI_API_KEY the API reports 503 and analysis still works'
     assert.equal(health.body.data.ai, 'not_configured');
   } finally {
     env.gemini.apiKey = original;
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Phase 5–11 Comprehensive Suites:                                    */
+/*   - Advanced Customization & AI Tone Restrictions                   */
+/*   - Razorpay HMAC Verification, Consent, Idempotency & Webhooks     */
+/*   - Subscription Cancellation & Expiration Preservation             */
+/*   - AI Project Builder (Premium-Only + Add to Portfolio)            */
+/*   - Multi-page A4 Selectable-Text PDF Generation                    */
+/* ------------------------------------------------------------------ */
+suite('Free vs Premium customization & AI tone restrictions');
+
+const freeClient = createClient();
+const freeEmail = uniqueEmail('free-tier');
+await freeClient.post('/auth/register', { name: 'Free Builder', email: freeEmail, password: 'Passw0rd123' });
+const freePortfolioCreate = await freeClient.post('/portfolios', { title: 'Free Portfolio', templateId: 'developer' });
+const freePortfolioId = freePortfolioCreate.body.data.portfolio.id;
+await freeClient.put(`/portfolios/${freePortfolioId}`, samplePortfolio);
+const freePublish = await freeClient.patch(`/portfolios/${freePortfolioId}/publish`, { published: true });
+const freeSlug = freePublish.body.data.portfolio.slug;
+
+await test('Free user can customize accent colour and toggle section visibility, but compact density and custom section order require Premium', async () => {
+  // Allowed on Free: accent colour + hiding a section without changing order
+  const okUpdate = await freeClient.put(`/portfolios/${freePortfolioId}`, {
+    theme: { accent: '#6d28d9', font: 'sans', density: 'comfortable' },
+    visibleSections: samplePortfolio.visibleSections.map((s) =>
+      s.id === 'education' ? { ...s, visible: false } : s
+    ),
+  });
+  assert.equal(okUpdate.status, 200);
+
+  // Blocked on Free: compact density
+  const compactBlocked = await freeClient.put(`/portfolios/${freePortfolioId}`, {
+    theme: { accent: '#6d28d9', font: 'sans', density: 'compact' },
+  });
+  assert.equal(compactBlocked.status, 403);
+  assert.equal(compactBlocked.body.error.code, 'PREMIUM_REQUIRED');
+
+  // Blocked on Free: reordering sections
+  const reordered = [...samplePortfolio.visibleSections];
+  [reordered[0], reordered[2]] = [{ ...reordered[2], order: 0 }, { ...reordered[0], order: 2 }];
+  const orderBlocked = await freeClient.put(`/portfolios/${freePortfolioId}`, {
+    visibleSections: reordered,
+  });
+  assert.equal(orderBlocked.status, 403);
+  assert.equal(orderBlocked.body.error.code, 'PREMIUM_REQUIRED');
+});
+
+await test('Free user is blocked from executive/storytelling AI tones while Premium user can use them', async () => {
+  geminiStub.mode = 'ok';
+  const blockedTone = await freeClient.post('/ai/generate', {
+    kind: 'summary',
+    tone: 'executive',
+    input: { fullName: 'Free Builder', title: 'Developer', skills: ['React'] },
+  });
+  assert.equal(blockedTone.status, 403);
+  assert.equal(blockedTone.body.error.code, 'PREMIUM_REQUIRED');
+
+  const allowedPremiumTone = await alice.post('/ai/generate', {
+    kind: 'summary',
+    tone: 'executive',
+    input: { fullName: 'Alice Updated', title: 'Developer', skills: ['Node.js'] },
+  });
+  assert.equal(allowedPremiumTone.status, 200);
+});
+
+suite('Razorpay HMAC verification, consent, idempotency, webhooks & cancellation');
+
+await test('₹9 Introductory Offer requires explicit upfront consent', async () => {
+  const noConsent = await freeClient.post('/subscription/checkout', {
+    interval: 'intro',
+    consentAccepted: false,
+  });
+  assert.equal(noConsent.status, 400);
+  assert.equal(noConsent.body.error.code, 'INTRO_CONSENT_REQUIRED');
+});
+
+await test('Razorpay HMAC signature verification rejects forged signatures, activates Premium on valid HMAC, and prevents duplicate crediting', async () => {
+  const { Payment } = await import('../src/models/Payment.js');
+  const { User } = await import('../src/models/User.js');
+  const { env } = await import('../src/config/env.js');
+
+  const payer = createClient();
+  const payerEmail = uniqueEmail('razorpay-buyer');
+  await payer.post('/auth/register', { name: 'Riya Sharma', email: payerEmail, password: 'Passw0rd123' });
+  const payerDoc = await User.findOne({ email: payerEmail });
+
+  const prevKeyId = process.env.RAZORPAY_KEY_ID;
+  const prevSecret = process.env.RAZORPAY_KEY_SECRET;
+  const prevWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_unitkey123';
+  process.env.RAZORPAY_KEY_SECRET = 'rzp_test_super_secret_hmac_key_999';
+  process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test_razorpay_webhook_secret_888';
+
+  try {
+    // Seed a pending Razorpay order record (as created by /subscription/checkout)
+    const orderId = `order_test_${Date.now()}`;
+    const paymentId = `pay_test_${Date.now()}`;
+    await Payment.create({
+      userId: payerDoc._id,
+      provider: 'razorpay',
+      mode: 'order',
+      interval: 'intro',
+      amount: 9,
+      amountPaise: 900,
+      currency: 'INR',
+      status: 'created',
+      receipt: `rcpt_${Date.now()}`,
+      razorpayOrderId: orderId,
+      autoRenew: false,
+      consentAccepted: true,
+      consentTimestamp: new Date(),
+    });
+
+    // 1. Forged signature must be rejected with 400 INVALID_PAYMENT_SIGNATURE and NEVER grant Premium
+    const forged = await payer.post('/subscription/verify', {
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: 'deadbeef'.repeat(8),
+      interval: 'intro',
+    });
+    assert.equal(forged.status, 400);
+    assert.equal(forged.body.error.code, 'INVALID_PAYMENT_SIGNATURE');
+    assert.equal((await payer.get('/auth/me')).body.data.subscription.isPremium, false);
+
+    // Reset status to created to test valid verification
+    await Payment.updateOne({ razorpayOrderId: orderId }, { $set: { status: 'created' } });
+
+    // 2. Valid HMAC-SHA256 signature activates 10-day Intro Premium
+    const validSignature = crypto
+      .createHmac('sha256', env.razorpay.keySecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+
+    const verified = await payer.post('/subscription/verify', {
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: validSignature,
+      interval: 'intro',
+    });
+    assert.equal(verified.status, 200);
+    assert.equal(verified.body.data.verified, true);
+    assert.equal(verified.body.data.idempotent, false);
+    assert.equal(verified.body.data.subscription.isPremium, true);
+    assert.equal(verified.body.data.subscription.subscriptionPlan, 'intro');
+
+    // 3. Replaying the exact same paymentId is idempotent and does NOT double-extend
+    const untilBeforeReplay = verified.body.data.subscription.premiumUntil;
+    const replay = await payer.post('/subscription/verify', {
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: validSignature,
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.data.idempotent, true);
+    assert.equal(replay.body.data.subscription.premiumUntil, untilBeforeReplay);
+
+    // 4. Payment history endpoint returns the verified transaction
+    const history = await payer.get('/subscription/payments');
+    assert.equal(history.status, 200);
+    assert.equal(history.body.data.payments.length, 1);
+    assert.equal(history.body.data.payments[0].status, 'verified');
+    assert.equal(history.body.data.payments[0].amount, 9);
+
+    // 5. Signed Razorpay webhook (subscription.charged) + idempotent event deduplication
+    const webhookPayload = JSON.stringify({
+      event: 'subscription.charged',
+      payload: {
+        subscription: {
+          entity: {
+            id: 'sub_test_98765',
+            notes: { userId: payerDoc._id.toString(), interval: 'monthly' },
+          },
+        },
+        payment: {
+          entity: {
+            id: `pay_webhook_${Date.now()}`,
+            amount: 29900,
+            currency: 'INR',
+          },
+        },
+      },
+    });
+    const webhookEventId = `evt_unique_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`;
+    const badWebhook = await fetch(`${BASE}/subscription/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-razorpay-signature': 'invalid_sig',
+        'x-razorpay-event-id': webhookEventId,
+      },
+      body: webhookPayload,
+    });
+    assert.equal(badWebhook.status, 401);
+
+    const validWebhookSig = crypto
+      .createHmac('sha256', env.razorpay.webhookSecret)
+      .update(webhookPayload)
+      .digest('hex');
+
+    const okWebhook = await fetch(`${BASE}/subscription/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-razorpay-signature': validWebhookSig,
+        'x-razorpay-event-id': webhookEventId,
+      },
+      body: webhookPayload,
+    });
+    assert.equal(okWebhook.status, 200);
+    const okWebhookJson = await okWebhook.json();
+    assert.equal(okWebhookJson.data.matchedUser, true);
+    assert.equal(okWebhookJson.data.subscription.autoRenew, true);
+
+    // Duplicate webhook delivery with same x-razorpay-event-id is ignored idempotently
+    const dupWebhook = await fetch(`${BASE}/subscription/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-razorpay-signature': validWebhookSig,
+        'x-razorpay-event-id': webhookEventId,
+      },
+      body: webhookPayload,
+    });
+    assert.equal(dupWebhook.status, 200);
+    assert.equal((await dupWebhook.json()).data.idempotent, true);
+
+    // 6. Cancelling subscription disables auto-renewal while preserving Premium until period end
+    const cancelRes = await payer.post('/subscription/cancel', {});
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelRes.body.data.subscription.autoRenew, false);
+    assert.equal(cancelRes.body.data.subscription.status, 'cancelled');
+    assert.equal(cancelRes.body.data.subscription.isPremium, true, 'still active through paid period');
+  } finally {
+    if (prevKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKeyId;
+    if (prevSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevSecret;
+    if (prevWebhookSecret === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    else process.env.RAZORPAY_WEBHOOK_SECRET = prevWebhookSecret;
+  }
+});
+
+suite('AI Project Builder (Premium-only + Portfolio integration + Expiry preservation)');
+
+let generatedProjectId = null;
+
+await test('Free user is blocked from generating or saving in AI Project Builder with 403 PREMIUM_REQUIRED', async () => {
+  const gen = await freeClient.post('/ai-projects/generate', {
+    idea: 'Campus Attendance Tracker',
+    category: 'Full-Stack Web App',
+    technologies: ['React', 'Node.js'],
+  });
+  assert.equal(gen.status, 403);
+  assert.equal(gen.body.error.code, 'PREMIUM_REQUIRED');
+
+  const list = await freeClient.get('/ai-projects');
+  assert.equal(list.status, 200);
+  assert.equal(list.body.data.readOnly, true);
+});
+
+await test('Premium user can generate, edit, list, and add an AI Project directly into a portfolio', async () => {
+  geminiStub.mode = 'project-builder';
+  try {
+    const gen = await alice.post('/ai-projects/generate', {
+      idea: 'Realtime Incident Status Hub',
+      description: 'Self-hosted status page and webhook notifier.',
+      category: 'DevOps & Cloud',
+      technologies: ['React', 'Node.js', 'Express', 'MongoDB'],
+      save: true,
+    });
+    assert.equal(gen.status, 201);
+    assert.equal(gen.body.data.source, 'ai');
+    const project = gen.body.data.project;
+    generatedProjectId = project.id;
+    assert.equal(project.title, 'Realtime Incident Status Hub');
+    assert.ok(project.features.length >= 2);
+    assert.ok(project.documentation.includes('# Realtime Incident Status Hub'));
+
+    // Edit title, GitHub URL, live URL & features
+    const updated = await alice.put(`/ai-projects/${generatedProjectId}`, {
+      title: 'PulseStatus — Incident Hub',
+      githubUrl: 'https://github.com/example/pulsestatus',
+      projectUrl: 'https://status.example.com',
+      features: [
+        'Component health timelines',
+        'Signed webhook notifications',
+        'Public status badge endpoint',
+      ],
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.data.project.title, 'PulseStatus — Incident Hub');
+
+    // Add to Alice's published portfolio
+    const attached = await alice.post(`/ai-projects/${generatedProjectId}/add-to-portfolio`, {
+      portfolioId: alicePortfolioId,
+    });
+    assert.equal(attached.status, 200);
+    const portfolioProjects = attached.body.data.portfolio.projects;
+    const addedEntry = portfolioProjects.find((p) => p.name === 'PulseStatus — Incident Hub');
+    assert.ok(addedEntry, 'AI project was added to portfolio projects array');
+    assert.equal(addedEntry.githubUrl, 'https://github.com/example/pulsestatus');
+    assert.equal(addedEntry.features.length, 3);
+
+    // Public portfolio immediately reflects the added AI project
+    const pub = await createClient().get(`/public/${aliceSlug}`);
+    assert.equal(pub.status, 200);
+    assert.ok(pub.body.data.portfolio.projects.some((p) => p.name === 'PulseStatus — Incident Hub'));
+  } finally {
+    geminiStub.mode = 'ok';
+  }
+});
+
+await test('when a Premium subscription expires, all portfolios and saved AI projects remain preserved', async () => {
+  const { User } = await import('../src/models/User.js');
+  const pastDate = new Date(Date.now() - 48 * 3600 * 1000);
+  await User.updateOne(
+    { email: aliceEmail },
+    { $set: { plan: 'premium', subscriptionStatus: 'active', premiumUntil: pastDate } }
+  );
+
+  try {
+    const me = await alice.get('/auth/me');
+    assert.equal(me.body.data.subscription.isPremium, false);
+    assert.equal(me.body.data.subscription.status, 'expired');
+
+    // Saved AI projects remain readable in read-only mode (not deleted!)
+    const projectsRes = await alice.get('/ai-projects');
+    assert.equal(projectsRes.status, 200);
+    assert.equal(projectsRes.body.data.readOnly, true);
+    assert.ok(projectsRes.body.data.projects.some((p) => p.id === generatedProjectId));
+
+    // Existing portfolios remain intact and publicly readable
+    const portfoliosRes = await alice.get('/portfolios');
+    assert.equal(portfoliosRes.status, 200);
+    assert.ok(portfoliosRes.body.data.portfolios.length >= 2);
+    assert.equal((await createClient().get(`/public/${aliceSlug}`)).status, 200);
+  } finally {
+    await User.updateOne(
+      { email: aliceEmail },
+      { $set: { plan: 'premium', subscriptionStatus: 'active', premiumUntil: new Date(Date.now() + 30 * 86_400_000) } }
+    );
+  }
+});
+
+suite('Multi-page A4 selectable-text PDF generation');
+
+await test('both Free and Premium users can download genuine A4 PDFs, and public published PDFs resolve while drafts 404', async () => {
+  // 1. Free user owner PDF download
+  const freePdfRes = await fetch(`${BASE}/portfolios/${freePortfolioId}/pdf`, {
+    headers: { Cookie: freeClient.cookie },
+  });
+  assert.equal(freePdfRes.status, 200);
+  assert.equal(freePdfRes.headers.get('content-type'), 'application/pdf');
+  assert.match(freePdfRes.headers.get('content-disposition') || '', /Test_Student_Portfolio\.pdf/);
+  const freePdfBytes = Buffer.from(await freePdfRes.arrayBuffer());
+  assert.equal(freePdfBytes.subarray(0, 5).toString('ascii'), '%PDF-');
+  assert.ok(freePdfBytes.length > 1500, `expected substantial vector PDF, got ${freePdfBytes.length} bytes`);
+
+  // 2. Premium user owner PDF download (includes uploaded PNG avatar + added PulseStatus AI project)
+  const premiumPdfRes = await fetch(`${BASE}/portfolios/${alicePortfolioId}/pdf`, {
+    headers: { Cookie: alice.cookie },
+  });
+  assert.equal(premiumPdfRes.status, 200);
+  assert.equal(premiumPdfRes.headers.get('content-type'), 'application/pdf');
+  const premiumPdfBytes = Buffer.from(await premiumPdfRes.arrayBuffer());
+  assert.equal(premiumPdfBytes.subarray(0, 5).toString('ascii'), '%PDF-');
+  assert.ok(premiumPdfBytes.length > 2000);
+
+  // 3. Public visitor PDF download for published portfolio
+  const pubPdfRes = await fetch(`${BASE}/public/${aliceSlug}/pdf`);
+  assert.equal(pubPdfRes.status, 200);
+  assert.equal(pubPdfRes.headers.get('content-type'), 'application/pdf');
+
+  // 4. Other user cannot download private owner endpoint, and unpublished draft public PDF returns 404
+  const unauthorizedPdf = await fetch(`${BASE}/portfolios/${alicePortfolioId}/pdf`, {
+    headers: { Cookie: bob.cookie },
+  });
+  assert.equal(unauthorizedPdf.status, 404);
+
+  await freeClient.patch(`/portfolios/${freePortfolioId}/publish`, { published: false });
+  const draftPubPdf = await fetch(`${BASE}/public/${freeSlug}/pdf`);
+  assert.equal(draftPubPdf.status, 404);
+});
+
+await test('Portfolio PDF preserves template style, clickable links, and renders complete portfolio sections', async () => {
+  const created = await alice.post('/portfolios', {
+    title: 'Alice Complete Portfolio',
+    templateId: 'stack-obsidian-column',
+  });
+  assert.equal(created.status, 201);
+  const pdfPortfolioId = created.body.data.portfolio.id;
+
+  await alice.put(`/portfolios/${pdfPortfolioId}`, {
+    title: 'Alice Complete Portfolio',
+    profile: {
+      fullName: 'Alice Sharma',
+      title: 'Full Stack Software Engineer',
+      summary: 'Builds scalable cloud-native web applications with clean UX.',
+      bio: 'Passionate full-stack engineer experienced with React, Node.js, and MongoDB.',
+      location: 'Pune, India',
+      contactEmail: 'alice@example.com',
+      links: [{ label: 'LeetCode', url: 'https://leetcode.com/alicesharma' }],
+    },
+    skills: [
+      { name: 'React', category: 'technical' },
+      { name: 'Node.js', category: 'technical' },
+      { name: 'Team Leadership', category: 'soft' },
+    ],
+    projects: [
+      {
+        name: 'CloudDeploy Studio',
+        category: 'DevOps SaaS',
+        shortDescription: 'Zero-downtime deployment dashboard.',
+        description: 'Automated preview deployments, rollback pipelines, and live telemetry.',
+        technologies: ['React', 'Express', 'MongoDB'],
+        features: ['Instant preview URLs', 'Webhook audit trail'],
+        projectUrl: 'https://clouddeploy.example.com',
+        githubUrl: 'https://github.com/alice/clouddeploy',
+      },
+    ],
+    experience: [
+      {
+        role: 'Software Engineering Intern',
+        organization: 'TechNova Labs',
+        startDate: 'Jan 2026',
+        endDate: 'Jun 2026',
+        responsibilities: 'Built REST APIs and interactive analytics charts.',
+        achievements: 'Reduced dashboard query latency by 38%.',
+      },
+    ],
+    education: [
+      {
+        institution: 'COEP Technological University',
+        degree: 'B.Tech',
+        field: 'Computer Engineering',
+        startDate: '2022',
+        endDate: '2026',
+        grade: '8.9 CGPA',
+        achievements: 'Dean Merit List & Coding Club Lead.',
+      },
+    ],
+    achievements: [
+      {
+        title: 'AWS Certified Cloud Practitioner',
+        issuer: 'Amazon Web Services',
+        date: '2026',
+        description: 'Validated cloud architecture, IAM security, and billing fundamentals.',
+      },
+    ],
+    socialLinks: {
+      github: 'https://github.com/alicesharma',
+      linkedin: 'https://linkedin.com/in/alicesharma',
+      website: 'https://alicesharma.example.com',
+      twitter: '',
+    },
+  });
+
+  const pdfRes = await fetch(`${BASE}/portfolios/${pdfPortfolioId}/pdf`, {
+    headers: { Cookie: alice.cookie },
+  });
+  assert.equal(pdfRes.status, 200);
+  assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+  const buf = Buffer.from(await pdfRes.arrayBuffer());
+  const ascii = buf.toString('latin1');
+  assert.ok(ascii.startsWith('%PDF-1.'), 'Must be a genuine PDF document, never renamed HTML/ZIP');
+  assert.ok(ascii.includes('%%EOF'), 'PDF ends with valid %%EOF trailer');
+  assert.ok(ascii.includes('/Subtype /Link') && ascii.includes('/URI'), 'PDF contains clickable link annotations');
+  assert.ok(ascii.includes('https://github.com/alice/clouddeploy'), 'PDF embeds project GitHub URI');
+  assert.ok(ascii.includes('mailto:alice@example.com'), 'PDF embeds clickable mailto contact URI');
+
+  await alice.delete(`/portfolios/${pdfPortfolioId}`);
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin Panel, RBAC Security & User Data Privacy                      */
+/* ------------------------------------------------------------------ */
+suite('Admin RBAC, Admin Console APIs & User Data Privacy');
+
+const { ensureConfiguredAdminBootstrap } = await import('../src/services/adminBootstrapService.js');
+
+await test('public registration never assigns ADMIN role even if role=ADMIN is injected', async () => {
+  const attacker = createClient();
+  const res = await attacker.post('/auth/register', {
+    name: 'Role Escalation Attempt',
+    email: uniqueEmail('escalation'),
+    password: 'Password1234',
+    role: 'ADMIN',
+  });
+  // Either rejected by strict validator or created strictly as USER
+  if (res.status === 201) {
+    assert.equal(res.body.data.user.role, 'USER');
+    const adminCheck = await attacker.get('/admin/overview');
+    assert.equal(adminCheck.status, 403);
+    assert.equal(adminCheck.body.error.code, 'ADMIN_REQUIRED');
+  } else {
+    assert.equal(res.status, 400);
+  }
+});
+
+await test('unauthenticated and standard USER accounts are blocked from all /api/admin endpoints', async () => {
+  const anon = createClient();
+  for (const endpoint of [
+    '/admin/overview',
+    '/admin/users',
+    '/admin/portfolios',
+    '/admin/subscriptions',
+    '/admin/payments',
+    '/admin/templates',
+    '/admin/ai-projects',
+    '/admin/audit-logs',
+  ]) {
+    const anonRes = await anon.get(endpoint);
+    assert.equal(anonRes.status, 401, `expected 401 for anonymous ${endpoint}`);
+
+    const userRes = await bob.get(endpoint);
+    assert.equal(userRes.status, 403, `expected 403 for USER on ${endpoint}`);
+    assert.equal(userRes.body.error.code, 'ADMIN_REQUIRED');
+  }
+});
+
+const adminEmail = uniqueEmail('platform-admin');
+const adminPassword = 'StrongAdminPassword2026';
+const adminClient = createClient();
+
+await test('secure admin bootstrap refuses weak passwords and provisions ADMIN with strong env credentials', async () => {
+  process.env.ADMIN_BOOTSTRAP_EMAIL = uniqueEmail('weak-admin');
+  process.env.ADMIN_BOOTSTRAP_PASSWORD = 'short';
+  const weakResult = await ensureConfiguredAdminBootstrap();
+  assert.equal(weakResult.status, 'weak_password');
+
+  process.env.ADMIN_BOOTSTRAP_EMAIL = adminEmail;
+  process.env.ADMIN_BOOTSTRAP_PASSWORD = adminPassword;
+  process.env.ADMIN_BOOTSTRAP_NAME = 'Security Administrator';
+  const createdResult = await ensureConfiguredAdminBootstrap();
+  assert.equal(createdResult.status, 'created');
+
+  delete process.env.ADMIN_BOOTSTRAP_EMAIL;
+  delete process.env.ADMIN_BOOTSTRAP_PASSWORD;
+  delete process.env.ADMIN_BOOTSTRAP_NAME;
+
+  const loginRes = await adminClient.post('/auth/login', {
+    email: adminEmail,
+    password: adminPassword,
+  });
+  assert.equal(loginRes.status, 200);
+  assert.equal(loginRes.body.data.user.role, 'ADMIN');
+});
+
+await test('Admin Overview, Users, Subscriptions & Payments return real database metrics and redact secrets', async () => {
+  const overview = await adminClient.get('/admin/overview');
+  assert.equal(overview.status, 200);
+  assert.ok(overview.body.data.metrics.users.total >= 3);
+  assert.ok(overview.body.data.metrics.portfolios.total >= 2);
+  assert.ok(Array.isArray(overview.body.data.recentAuditLogs));
+  assert.ok(
+    overview.body.data.recentAuditLogs.some((l) => l.action === 'ADMIN_LOGIN'),
+    'ADMIN_LOGIN event recorded in audit trail'
+  );
+
+  const usersRes = await adminClient.get('/admin/users?role=ADMIN');
+  assert.equal(usersRes.status, 200);
+  const serialized = JSON.stringify(usersRes.body);
+  assert.ok(!serialized.includes('passwordHash'), 'passwordHash never exposed');
+  assert.ok(!serialized.includes('tokenVersion'), 'tokenVersion never exposed');
+
+  const paymentsRes = await adminClient.get('/admin/payments');
+  assert.equal(paymentsRes.status, 200);
+  const paymentsJson = JSON.stringify(paymentsRes.body);
+  assert.ok(!paymentsJson.includes('webhookSecret'));
+  assert.ok(!paymentsJson.includes('keySecret'));
+});
+
+await test('Admin cannot demote or suspend their own active account, and suspending a user revokes sessions and hides public links', async () => {
+  const meRes = await adminClient.get('/auth/me');
+  const adminId = meRes.body.data.user.id;
+
+  const selfDemote = await adminClient.patch(`/admin/users/${adminId}`, { role: 'USER' });
+  assert.equal(selfDemote.status, 400);
+
+  const selfSuspend = await adminClient.patch(`/admin/users/${adminId}`, { accountStatus: 'suspended' });
+  assert.equal(selfSuspend.status, 400);
+
+  // Create a normal user with a published portfolio, then suspend and verify isolation
+  const tempUser = createClient();
+  const tempEmail = uniqueEmail('suspend-target');
+  const regRes = await tempUser.post('/auth/register', {
+    name: 'Suspend Target',
+    email: tempEmail,
+    password: 'Password1234',
+  });
+  const tempUserId = regRes.body.data.user.id;
+
+  const pCreate = await tempUser.post('/portfolios', { title: 'Target Public Site', templateId: 'developer' });
+  const pId = pCreate.body.data.portfolio.id;
+  await tempUser.put(`/portfolios/${pId}`, {
+    profile: {
+      fullName: 'Suspend Target',
+      title: 'Engineer',
+      summary: 'Testing public visibility on account suspension.',
+      contactEmail: tempEmail,
+    },
+    skills: [{ name: 'Node.js', category: 'technical' }],
+  });
+  const pubRes = await tempUser.patch(`/portfolios/${pId}/publish`, { published: true });
+  assert.equal(pubRes.status, 200);
+  const pubSlug = pubRes.body.data.portfolio.slug;
+
+  assert.equal((await createClient().get(`/public/${pubSlug}`)).status, 200);
+
+  // Suspend user via Admin Panel API
+  const suspendRes = await adminClient.patch(`/admin/users/${tempUserId}`, {
+    accountStatus: 'suspended',
+    suspendedReason: 'Policy test suspension',
+  });
+  assert.equal(suspendRes.status, 200);
+
+  // Existing session cookie is immediately invalidated and login is blocked
+  assert.equal((await tempUser.get('/auth/me')).status, 401);
+  const blockedLogin = await createClient().post('/auth/login', {
+    email: tempEmail,
+    password: 'Password1234',
+  });
+  assert.equal(blockedLogin.status, 403);
+  assert.equal(blockedLogin.body.error.code, 'ACCOUNT_SUSPENDED');
+
+  // Public portfolio disappears while owner is suspended
+  assert.equal((await createClient().get(`/public/${pubSlug}`)).status, 404);
+
+  // Reactivating restores public portfolio and login
+  const reactivateRes = await adminClient.patch(`/admin/users/${tempUserId}`, {
+    accountStatus: 'active',
+  });
+  assert.equal(reactivateRes.status, 200);
+  assert.equal((await createClient().get(`/public/${pubSlug}`)).status, 200);
+});
+
+await test('User Data Privacy: hidden sections are stripped from public JSON, and private AI projects/payments are isolated per owner', async () => {
+  // Hide contact and education on Alice's published portfolio
+  const currentAlice = await alice.get(`/portfolios/${alicePortfolioId}`);
+  const sectionsWithHidden = currentAlice.body.data.portfolio.visibleSections.map((sec) =>
+    sec.id === 'contact' || sec.id === 'education' ? { ...sec, visible: false } : sec
+  );
+  await alice.put(`/portfolios/${alicePortfolioId}`, {
+    profile: {
+      ...currentAlice.body.data.portfolio.profile,
+      contactEmail: 'private-unpublished@example.com',
+    },
+    education: [{ institution: 'Hidden University', degree: 'B.Tech', field: 'CS' }],
+    visibleSections: sectionsWithHidden,
+  });
+
+  const publicFetch = await createClient().get(`/public/${aliceSlug}`);
+  assert.equal(publicFetch.status, 200);
+  assert.equal(publicFetch.body.data.portfolio.profile.contactEmail, '', 'hidden contact email stripped server-side');
+  assert.deepEqual(publicFetch.body.data.portfolio.education, [], 'hidden education stripped server-side');
+  assert.equal(publicFetch.body.data.portfolio.analysis, undefined, 'private analyzer data stripped');
+
+  // Bob cannot see Alice's payments or AI projects
+  const bobPayments = await bob.get('/subscription/payments');
+  assert.equal(bobPayments.status, 200);
+  const alicePayments = await alice.get('/subscription/payments');
+  assert.equal(alicePayments.status, 200);
+  assert.ok(alicePayments.body.data.payments.length >= 1);
+  const alicePaymentIds = new Set(alicePayments.body.data.payments.map((p) => p.id));
+  for (const bp of bobPayments.body.data.payments) {
+    assert.ok(!alicePaymentIds.has(bp.id), 'Bob must never receive Alice payment records');
+  }
+
+  const aliceProjects = await alice.get('/ai-projects');
+  const aliceProjId = aliceProjects.body.data.projects[0]?.id;
+  assert.ok(aliceProjId);
+  assert.equal((await bob.get(`/ai-projects/${aliceProjId}`)).status, 404);
+  assert.equal((await bob.post(`/ai-projects/${aliceProjId}/report-issue`, { reason: 'snooping' })).status, 404);
+});
+
+await test('Admin Template Management disables/enables templates dynamically and AI Project Issue triage logs to audit trail', async () => {
+  // Disable 'freelancer' template
+  const disableRes = await adminClient.patch('/admin/templates/freelancer', {
+    enabled: false,
+    notes: 'Maintenance window',
+  });
+  assert.equal(disableRes.status, 200);
+  assert.equal(disableRes.body.data.template.enabled, false);
+
+  const pubConfig = await createClient().get('/public/templates/config');
+  assert.equal(pubConfig.status, 200);
+  assert.ok(pubConfig.body.data.overrides.some((o) => o.templateId === 'freelancer' && o.enabled === false));
+
+  const blockedCreate = await alice.post('/portfolios', {
+    title: 'Disabled Template Check',
+    templateId: 'freelancer',
+  });
+  assert.equal(blockedCreate.status, 403);
+
+  // Re-enable 'freelancer' template
+  const enableRes = await adminClient.patch('/admin/templates/freelancer', {
+    enabled: true,
+    tierOverride: 'default',
+  });
+  assert.equal(enableRes.status, 200);
+  assert.equal(enableRes.body.data.template.enabled, true);
+
+  // Alice reports an issue on her AI project -> Admin resolves it
+  const aliceProjects = await alice.get('/ai-projects');
+  const targetProjId = aliceProjects.body.data.projects[0].id;
+  const reportRes = await alice.post(`/ai-projects/${targetProjId}/report-issue`, {
+    reason: 'Architecture section needs WebSocket fallback details.',
+  });
+  assert.equal(reportRes.status, 200);
+  assert.equal(reportRes.body.data.project.issueReport.status, 'open');
+
+  const adminQueue = await adminClient.get('/admin/ai-projects?issueStatus=open');
+  assert.equal(adminQueue.status, 200);
+  assert.ok(adminQueue.body.data.projects.some((p) => p.id === targetProjId));
+
+  const resolveRes = await adminClient.patch(`/admin/ai-projects/${targetProjId}/issue`, {
+    status: 'resolved',
+    adminNote: 'Verified blueprint fallback notes and resolved.',
+  });
+  assert.equal(resolveRes.status, 200);
+  assert.equal(resolveRes.body.data.project.issueReport.status, 'resolved');
+
+  const logsRes = await adminClient.get('/admin/audit-logs?targetType=ai_project');
+  assert.equal(logsRes.status, 200);
+  assert.ok(logsRes.body.data.logs.some((l) => l.action === 'AI_PROJECT_ISSUE_UPDATED'));
+});
+
+/* ------------------------------------------------------------------ */
+/* Media Library, Project/Blog Galleries, Real Views, Alexa & Charts   */
+/* ------------------------------------------------------------------ */
+suite('Media Library, Galleries, Real Views, Alexa Copilot & Admin Charts');
+
+await test('Media Library supports upload metadata, listing, search, project & blog gallery reuse, and reference-safe deletion', async () => {
+  const up1 = await alice.post('/uploads', {
+    dataUrl: `data:image/png;base64,${PNG_1PX}`,
+    filename: 'dashboard-shot.png',
+    category: 'project',
+    alt: 'Observability dashboard',
+    caption: 'Live latency telemetry',
+    width: 1280,
+    height: 800,
+  });
+  assert.equal(up1.status, 201);
+  const up1Id = up1.body.data.upload.id;
+  const up1Path = up1.body.data.path;
+  assert.equal(up1.body.data.upload.category, 'project');
+
+  const up2 = await alice.post('/uploads', {
+    dataUrl: `data:image/png;base64,${PNG_1PX}`,
+    filename: 'unused-draft.png',
+    category: 'blog',
+  });
+  assert.equal(up2.status, 201);
+  const up2Id = up2.body.data.upload.id;
+
+  // Update metadata
+  const patched = await alice.patch(`/uploads/${up1Id}`, {
+    caption: 'Updated system metrics caption',
+  });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.body.data.upload.caption, 'Updated system metrics caption');
+
+  // Attach up1Path to Alice's project gallery & coverUrl
+  const portUpdate = await alice.put(`/portfolios/${alicePortfolioId}`, {
+    ...samplePortfolio,
+    blog: { enabled: true, title: 'Alice Engineering Notes', intro: 'Architecture deep dives.' },
+    projects: [
+      {
+        ...samplePortfolio.projects[0],
+        shortDescription: 'Real-time observability dashboard.',
+        coverUrl: up1Path,
+        gallery: [{ url: up1Path, alt: 'Observability dashboard', caption: 'Live metrics' }],
+      },
+    ],
+  });
+  assert.equal(portUpdate.status, 200);
+  assert.equal(portUpdate.body.data.portfolio.projects[0].coverUrl, up1Path);
+  assert.equal(portUpdate.body.data.portfolio.projects[0].gallery.length, 1);
+
+  // Also attach up1Path to a BlogPost gallery
+  const blogCreate = await alice.post('/blog', {
+    portfolioId: alicePortfolioId,
+    title: 'Gallery Architecture Walkthrough',
+    excerpt: 'Visualizing distributed traces.',
+    content: `## Overview\n\n![Architecture](${up1Path} "System overview")`,
+    coverUrl: up1Path,
+    gallery: [{ url: up1Path, alt: 'Trace view', caption: 'Span waterfall' }],
+    tags: ['architecture'],
+  });
+  assert.equal(blogCreate.status, 201);
+  assert.equal(blogCreate.body.data.post.gallery.length, 1);
+
+  // List Media Library -> up1 is inUse: true, up2 is inUse: false
+  const library = await alice.get('/uploads?q=dashboard');
+  assert.equal(library.status, 200);
+  const foundUp1 = library.body.data.uploads.find((u) => u.id === up1Id);
+  assert.ok(foundUp1, 'Search finds uploaded image by filename/alt');
+  assert.equal(foundUp1.inUse, true);
+  assert.ok(foundUp1.usageCount >= 2, 'Counts references across portfolio & blog');
+
+  // Deleting an in-use upload without force is blocked with 409
+  const blockedDelete = await alice.delete(`/uploads/${up1Id}`);
+  assert.equal(blockedDelete.status, 409);
+  assert.equal(blockedDelete.body.error.code, 'UPLOAD_IN_USE');
+
+  // Deleting an unused upload succeeds cleanly
+  const cleanDelete = await alice.delete(`/uploads/${up2Id}`);
+  assert.equal(cleanDelete.status, 200);
+});
+
+await test('Public portfolio visits increment real owner viewCount and 14-day viewsTimeline without leaking view analytics publicly', async () => {
+  await alice.patch(`/portfolios/${alicePortfolioId}/publish`, { published: true });
+  const beforeList = await alice.get('/portfolios');
+  const beforeViews = beforeList.body.data.stats.totalViews || 0;
+
+  const anonVisitor = createClient();
+  const pub1 = await anonVisitor.get(`/public/${aliceSlug}`);
+  assert.equal(pub1.status, 200);
+  assert.equal(pub1.body.data.portfolio.viewCount, undefined, 'Public JSON hides owner viewCount');
+
+  const pub2 = await anonVisitor.get(`/public/${aliceSlug}`);
+  assert.equal(pub2.status, 200);
+
+  const afterList = await alice.get('/portfolios');
+  assert.equal(afterList.status, 200);
+  assert.ok(
+    afterList.body.data.stats.totalViews >= beforeViews + 2,
+    `Expected totalViews to increase by >= 2 (was ${beforeViews}, now ${afterList.body.data.stats.totalViews})`
+  );
+  assert.equal(afterList.body.data.viewsTimeline.length, 14);
+});
+
+await test('Alexa PortiAI Copilot supports guided prompts, Hinglish-to-English grounded drafting, and writing refinements', async () => {
+  const { env } = await import('../src/config/env.js');
+  const originalKey = env.gemini.apiKey;
+  env.gemini.apiKey = '';
+  try {
+    // 1. Guided prompt when user asks what to write without providing facts
+    const guided = await alice.post('/ai/copilot', {
+      message: "I don't know what to write in About Me",
+      action: 'chat',
+      portfolioId: alicePortfolioId,
+      section: 'profile',
+      field: 'bio',
+      fieldLabel: 'About Me (Bio)',
+    });
+    assert.equal(guided.status, 200);
+    assert.equal(guided.body.data.assistantName, 'Alexa');
+    assert.equal(guided.body.data.followUpNeeded, true);
+    assert.equal(guided.body.data.generatedText, '');
+
+    // 1b. Hinglish conversational guidance ("Mujhe samajh nahi aa raha About Me mein kya likhna hai.")
+    const hinglishGuided = await alice.post('/ai/copilot', {
+      message: 'Mujhe samajh nahi aa raha About Me mein kya likhna hai.',
+      action: 'chat',
+      portfolioId: alicePortfolioId,
+      section: 'about',
+      field: 'bio',
+      fieldLabel: 'About Me (Bio)',
+    });
+    assert.equal(hinglishGuided.status, 200);
+    assert.equal(hinglishGuided.body.data.followUpNeeded, true);
+    assert.match(hinglishGuided.body.data.reply, /Koi baat nahi/i);
+    assert.match(hinglishGuided.body.data.reply, /target role|skills|projects/i);
+
+    // 2. Hinglish factual input -> strictly grounded English output
+    const hinglish = await alice.post('/ai/copilot', {
+      message: 'Main BCA student hoon aur mujhe React, JavaScript aur Node.js aata hai',
+      action: 'chat',
+      portfolioId: alicePortfolioId,
+      section: 'profile',
+      field: 'bio',
+      fieldLabel: 'About Me (Bio)',
+    });
+    assert.equal(hinglish.status, 200);
+    assert.equal(hinglish.body.data.assistantName, 'Alexa');
+    assert.match(hinglish.body.data.generatedText, /BCA/);
+    assert.match(hinglish.body.data.generatedText, /React/);
+    assert.match(hinglish.body.data.generatedText, /JavaScript/);
+    assert.match(hinglish.body.data.generatedText, /Node\.js/);
+
+    // 3. Writing action: shorter
+    const shorter = await alice.post('/ai/copilot', {
+      message: hinglish.body.data.generatedText,
+      action: 'shorter',
+      previousDraft: hinglish.body.data.generatedText,
+      portfolioId: alicePortfolioId,
+      section: 'profile',
+      field: 'bio',
+    });
+    assert.equal(shorter.status, 200);
+    assert.ok(shorter.body.data.generatedText.length > 0);
+  } finally {
+    env.gemini.apiKey = originalKey;
+  }
+});
+
+await test('Admin Overview returns real time-series analytics across 7d/30d/90d/12m ranges and 5 categorized feeds', async () => {
+  for (const range of ['7d', '30d', '90d', '12m']) {
+    const res = await adminClient.get(`/admin/overview?range=${range}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.range, range);
+    assert.ok(typeof res.body.data.metrics.users.active === 'number');
+    assert.ok(res.body.data.metrics.trends?.users);
+    assert.ok(Array.isArray(res.body.data.analytics.userGrowth));
+    assert.ok(Array.isArray(res.body.data.analytics.portfolioCreation));
+    assert.ok(Array.isArray(res.body.data.analytics.revenueSeries));
+    assert.ok(typeof res.body.data.analytics.planDistribution.free === 'number');
+    assert.ok(Array.isArray(res.body.data.analytics.subscriptionGrowth));
+    assert.ok(Array.isArray(res.body.data.recentFeeds.registrations));
+    assert.ok(Array.isArray(res.body.data.recentFeeds.publications));
+    assert.ok(Array.isArray(res.body.data.recentFeeds.payments));
+    assert.ok(Array.isArray(res.body.data.recentFeeds.subscriptions));
+    assert.ok(Array.isArray(res.body.data.recentFeeds.adminActions));
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Template Switching Preservation, Custom Slug, Website ZIP & Alexa   */
+/* ------------------------------------------------------------------ */
+suite('Template Content Preservation, Custom URL Slug, Static Website ZIP/HTML Export & Global Alexa');
+
+await test('PATCH /portfolios/:id/template switches templates across Free & Premium while preserving 100% of user content', async () => {
+  const beforeRes = await alice.get(`/portfolios/${alicePortfolioId}`);
+  assert.equal(beforeRes.status, 200);
+  const before = beforeRes.body.data.portfolio;
+
+  // Switch Alice (Premium) to a Premium layout×style template ('stack-obsidian-column')
+  const switched = await alice.patch(`/portfolios/${alicePortfolioId}/template`, {
+    templateId: 'stack-obsidian-column',
+  });
+  assert.equal(switched.status, 200);
+  const after = switched.body.data.portfolio;
+  assert.equal(after.templateId, 'stack-obsidian-column');
+  assert.equal(after.profile.fullName, before.profile.fullName);
+  assert.equal(after.profile.bio, before.profile.bio);
+  assert.equal(after.profile.photoUrl, before.profile.photoUrl);
+  assert.equal(after.projects.length, before.projects.length);
+  assert.equal(after.skills.length, before.skills.length);
+  assert.equal(after.experience.length, before.experience.length);
+  assert.equal(after.education.length, before.education.length);
+
+  // Switch back to 'developer' and confirm content still 100% intact
+  const restored = await alice.patch(`/portfolios/${alicePortfolioId}/template`, {
+    templateId: 'developer',
+  });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.data.portfolio.templateId, 'developer');
+  assert.equal(restored.body.data.portfolio.projects.length, before.projects.length);
+});
+
+await test('PATCH /portfolios/:id/slug updates public URL slug, enforces uniqueness, and returns canonical publicUrl', async () => {
+  const customSlug = `alice-dev-${Date.now().toString(36).slice(-4)}`;
+  const res = await alice.patch(`/portfolios/${alicePortfolioId}/slug`, { slug: customSlug });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.portfolio.slug, customSlug);
+  assert.equal(res.body.data.publicUrlPath, `/p/${customSlug}`);
+  assert.ok(res.body.data.publicUrl.endsWith(`/p/${customSlug}`));
+
+  // Ensure published portfolio is reachable at the new custom slug
+  await alice.patch(`/portfolios/${alicePortfolioId}/publish`, { published: true });
+  const pubCheck = await createClient().get(`/public/${customSlug}`);
+  assert.equal(pubCheck.status, 200);
+  assert.equal(pubCheck.body.data.portfolio.slug, customSlug);
+
+  // Bob cannot claim Alice's custom slug
+  const bobDraft = await bob.post('/portfolios', {});
+  assert.equal(bobDraft.status, 201);
+  const conflict = await bob.patch(`/portfolios/${bobDraft.body.data.portfolio.id}/slug`, {
+    slug: customSlug,
+  });
+  assert.equal(conflict.status, 409);
+  await bob.delete(`/portfolios/${bobDraft.body.data.portfolio.id}`);
+
+  aliceSlug = customSlug;
+});
+
+await test('GET /portfolios/:id/export/zip and /export/html generate valid static website archives with CSS, JS, and binary images', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+
+  const zipRes = await fetch(`${BASE}/portfolios/${alicePortfolioId}/export/zip`, {
+    headers: { Cookie: alice.cookie },
+  });
+  assert.equal(zipRes.status, 200);
+  assert.equal(zipRes.headers.get('content-type'), 'application/zip');
+  assert.match(zipRes.headers.get('content-disposition') || '', /-Website\.zip"/i);
+
+  const zipBytes = Buffer.from(await zipRes.arrayBuffer());
+  assert.equal(zipBytes.subarray(0, 4).toString('binary'), 'PK\x03\x04', 'Valid PKZIP local header');
+
+  const tempDir = mkdtempSync(join(tmpdir(), 'portiai-zip-test-'));
+  try {
+    const zipFile = join(tempDir, 'site.zip');
+    const extractDir = join(tempDir, 'out');
+    writeFileSync(zipFile, zipBytes);
+
+    // Verify CRC-32 & archive integrity and extract via Python's stdlib zipfile module
+    execFileSync('python3', [
+      '-c',
+      `import zipfile, sys; z = zipfile.ZipFile(sys.argv[1]); bad = z.testzip(); assert bad is None, f"Corrupt entry: {bad}"; z.extractall(sys.argv[2])`,
+      zipFile,
+      extractDir,
+    ]);
+
+    assert.ok(existsSync(join(extractDir, 'index.html')), 'index.html exists in Website ZIP');
+    assert.ok(existsSync(join(extractDir, 'assets', 'styles.css')), 'assets/styles.css exists in Website ZIP');
+    assert.ok(existsSync(join(extractDir, 'assets', 'main.js')), 'assets/main.js exists in Website ZIP');
+    assert.ok(existsSync(join(extractDir, 'README.txt')), 'README.txt exists in Website ZIP');
+
+    const indexHtml = readFileSync(join(extractDir, 'index.html'), 'utf8');
+    assert.match(indexHtml, /<!DOCTYPE html>/i);
+    assert.match(indexHtml, /assets\/styles\.css/);
+    assert.match(indexHtml, /assets\/main\.js/);
+    assert.match(indexHtml, /Test Student/);
+    assert.ok(!indexHtml.includes('GEMINI_API_KEY'), 'Never leaks backend secrets');
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  // Verify standalone single-file HTML export
+  const htmlRes = await fetch(`${BASE}/portfolios/${alicePortfolioId}/export/html`, {
+    headers: { Cookie: alice.cookie },
+  });
+  assert.equal(htmlRes.status, 200);
+  assert.match(htmlRes.headers.get('content-type') || '', /text\/html/);
+  const htmlText = await htmlRes.text();
+  assert.match(htmlText, /<!DOCTYPE html>/i);
+  assert.match(htmlText, /<style>/i);
+  assert.match(htmlText, /Test Student/);
+
+  // Verify Bob cannot export Alice's private portfolio ZIP or HTML
+  const bobZip = await fetch(`${BASE}/portfolios/${alicePortfolioId}/export/zip`, {
+    headers: { Cookie: bob.cookie },
+  });
+  assert.equal(bobZip.status, 404);
+});
+
+await test('Global Alexa (/ai/copilot) works on public pages, supports General Chat + Translate/Grammar, and enforces user isolation', async () => {
+  const { env } = await import('../src/config/env.js');
+  const originalKey = env.gemini.apiKey;
+  env.gemini.apiKey = '';
+  try {
+    // 1. Anonymous visitor on Template Gallery asking template recommendation
+    const anonClient = createClient();
+    const pubTemplateHelp = await anonClient.post('/ai/copilot', {
+      message: 'Which template is suitable for a Full Stack Developer?',
+      mode: 'context',
+      page: 'templates',
+    });
+    assert.equal(pubTemplateHelp.status, 200);
+    assert.equal(pubTemplateHelp.body.data.assistantName, 'Alexa');
+    assert.match(pubTemplateHelp.body.data.reply, /Minimal Developer|Dark Professional|Obsidian/i);
+
+    // 2. General Chat Mode career/resume help
+    const resumeHelp = await alice.post('/ai/copilot', {
+      message: 'Explain how to create a professional resume.',
+      mode: 'general',
+      page: 'dashboard',
+    });
+    assert.equal(resumeHelp.status, 200);
+    assert.match(resumeHelp.body.data.reply, /Resume/i);
+
+    // 3. Hinglish-to-English translate action
+    const translated = await alice.post('/ai/copilot', {
+      message: 'Translate into professional English',
+      action: 'translate',
+      previousDraft: 'Main BCA student hoon aur mujhe React aur Node.js aata hai',
+      section: 'about',
+      field: 'bio',
+    });
+    assert.equal(translated.status, 200);
+    assert.match(translated.body.data.generatedText, /BCA/);
+    assert.match(translated.body.data.generatedText, /React/);
+
+    // 4. Privacy isolation: anonymous cannot query portfolioId (401) and Bob cannot query Alice's portfolioId (404)
+    const anonSpoof = await anonClient.post('/ai/copilot', {
+      message: 'What should I do next?',
+      portfolioId: alicePortfolioId,
+    });
+    assert.equal(anonSpoof.status, 401);
+
+    const bobSpoof = await bob.post('/ai/copilot', {
+      message: 'What should I do next?',
+      portfolioId: alicePortfolioId,
+    });
+    assert.equal(bobSpoof.status, 404);
+  } finally {
+    env.gemini.apiKey = originalKey;
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Demo Payment System & Razorpay Test Mode Switchover                 */
+/* ------------------------------------------------------------------ */
+suite('Demo Payment System & Razorpay Architecture Preservation');
+
+await test('demo checkout prevents frontend price manipulation, blocks Premium on failure, stores backend plan amounts, and keeps Razorpay ready', async () => {
+  const { Payment } = await import('../src/models/Payment.js');
+  const { getPricing } = await import('../src/config/pricing.js');
+  const pricing = getPricing();
+
+  const demoBuyer = createClient();
+  const demoEmail = uniqueEmail('demo-payment-check');
+  await demoBuyer.post('/auth/register', {
+    name: 'Demo Checkout Tester',
+    email: demoEmail,
+    password: 'Passw0rd123',
+  });
+
+  // 1. Simulated failure MUST NOT activate Premium and MUST record failed simulated payment with real backend amount
+  const failedAttempt = await demoBuyer.post('/subscription/checkout', {
+    interval: 'monthly',
+    simulateFailure: true,
+    amount: 0,
+    amountPaise: 0,
+    currency: 'USD',
+  });
+  assert.equal(failedAttempt.status, 402);
+  assert.equal(failedAttempt.body.error.code, 'DEMO_PAYMENT_FAILED');
+
+  const afterFail = await demoBuyer.get('/subscription');
+  assert.equal(afterFail.body.data.subscription.isPremium, false, 'Premium MUST NOT activate when demo payment fails');
+  assert.equal(afterFail.body.data.subscription.plan, 'free');
+
+  // 2. Frontend amount/currency tampering (`amount: 1`, `currency: 'USD'`) is stripped; backend stores ₹9 INR for intro
+  const introRes = await demoBuyer.post('/subscription/checkout', {
+    interval: 'intro',
+    consentAccepted: true,
+    amount: 1,
+    amountPaise: 100,
+    price: 0,
+    currency: 'USD',
+  });
+  assert.equal(introRes.status, 200);
+  assert.equal(introRes.body.data.mode, 'activated');
+  assert.equal(introRes.body.data.simulated, true);
+  assert.equal(introRes.body.data.provider, 'dev');
+  assert.equal(introRes.body.data.amount, pricing.intro.amount);
+  assert.equal(introRes.body.data.amountPaise, pricing.intro.amountPaise);
+  assert.equal(introRes.body.data.currency, pricing.currency);
+  assert.ok(introRes.body.data.amount > 0, 'Demo payment amount is never stored as zero');
+
+  // 3. Yearly upgrade stores exact backend Yearly price (₹2,499 INR) and updates Subscription Details
+  const yearlyRes = await demoBuyer.post('/subscription/checkout', {
+    interval: 'yearly',
+    amount: 0,
+  });
+  assert.equal(yearlyRes.status, 200);
+  assert.equal(yearlyRes.body.data.amount, pricing.yearly.amount);
+  assert.equal(yearlyRes.body.data.amountPaise, pricing.yearly.amountPaise);
+  assert.equal(yearlyRes.body.data.currency, 'INR');
+  assert.equal(yearlyRes.body.data.subscription.isPremium, true);
+  assert.equal(yearlyRes.body.data.subscription.isSimulated, true);
+  assert.equal(yearlyRes.body.data.subscription.planAmount, pricing.yearly.amount);
+  assert.equal(yearlyRes.body.data.subscription.planCurrency, 'INR');
+
+  // 4. Payment History returns accurate non-zero amounts, currency, and `isSimulated: true`
+  const historyRes = await demoBuyer.get('/subscription/payments');
+  assert.equal(historyRes.status, 200);
+  assert.equal(historyRes.body.data.payments.length, 3);
+  const [latestPay, secondPay, firstFailedPay] = historyRes.body.data.payments;
+  assert.equal(latestPay.interval, 'yearly');
+  assert.equal(latestPay.amount, pricing.yearly.amount);
+  assert.equal(latestPay.currency, 'INR');
+  assert.equal(latestPay.isSimulated, true);
+  assert.equal(latestPay.status, 'verified');
+
+  assert.equal(secondPay.interval, 'intro');
+  assert.equal(secondPay.amount, pricing.intro.amount);
+  assert.equal(secondPay.isSimulated, true);
+
+  assert.equal(firstFailedPay.interval, 'monthly');
+  assert.equal(firstFailedPay.amount, pricing.monthly.amount);
+  assert.equal(firstFailedPay.status, 'failed');
+  assert.equal(firstFailedPay.isSimulated, true);
+
+  // Verify MongoDB document directly
+  const dbDoc = await Payment.findById(latestPay.id).lean();
+  assert.equal(dbDoc.amount, pricing.yearly.amount);
+  assert.equal(dbDoc.amountPaise, pricing.yearly.amountPaise);
+  assert.equal(dbDoc.currency, 'INR');
+  assert.equal(dbDoc.provider, 'dev');
+  assert.equal(dbDoc.razorpaySignatureVerified, false, 'Simulated payment never fakes Razorpay signature verification');
+
+  // 5. Switching to Razorpay Test Mode works purely via environment variables without rebuilding anything
+  const prevKey = process.env.RAZORPAY_KEY_ID;
+  const prevSec = process.env.RAZORPAY_KEY_SECRET;
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_switchover_check';
+  process.env.RAZORPAY_KEY_SECRET = 'rzp_test_switchover_secret_key';
+  try {
+    const plansInRazorpayMode = await (await fetch(`${BASE}/subscription/plans`)).json();
+    assert.equal(plansInRazorpayMode.data.billing.razorpayConfigured, true);
+    assert.equal(plansInRazorpayMode.data.billing.devUpgradeEnabled, false);
+    assert.equal(plansInRazorpayMode.data.billing.upgradePath, 'razorpay');
+  } finally {
+    if (prevKey === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKey;
+    if (prevSec === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevSec;
   }
 });
 

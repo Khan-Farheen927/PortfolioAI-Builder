@@ -1,10 +1,12 @@
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
+import { isPremiumUser } from './subscriptionService.js';
 
 /**
- * Very small daily counter per user, stored in MongoDB.
- * Keeps the shared free-tier quota from being burned by a single account and
- * lets the API return an honest "quota" message before calling Gemini.
+ * Daily AI request counter per user, stored in MongoDB.
+ *
+ * Free users get `AI_FREE_DAILY_REQUEST_CAP` requests/day for basic generation,
+ * while Premium users get the full `AI_DAILY_REQUEST_CAP` allowance.
  */
 const usageSchema = new mongoose.Schema(
   {
@@ -20,20 +22,41 @@ const AiUsage = mongoose.models.AiUsage || mongoose.model('AiUsage', usageSchema
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-export const getAiUsageToday = async (userId) => {
+const resolveUserId = (userOrId) =>
+  userOrId && typeof userOrId === 'object' && userOrId._id ? userOrId._id : userOrId;
+
+const resolveDailyLimit = (userOrId) => {
+  if (userOrId && typeof userOrId === 'object' && 'plan' in userOrId) {
+    return isPremiumUser(userOrId) ? env.gemini.dailyRequestCap : env.gemini.freeDailyRequestCap;
+  }
+  return env.gemini.dailyRequestCap;
+};
+
+export const getAiUsageToday = async (userOrId) => {
+  const userId = resolveUserId(userOrId);
+  const limit = resolveDailyLimit(userOrId);
   const record = await AiUsage.findOne({ userId, day: today() }).lean();
+  const used = record?.count || 0;
   return {
-    used: record?.count || 0,
-    limit: env.gemini.dailyRequestCap,
-    remaining: Math.max(0, env.gemini.dailyRequestCap - (record?.count || 0)),
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    tier:
+      userOrId && typeof userOrId === 'object' && isPremiumUser(userOrId)
+        ? 'premium'
+        : 'free',
   };
 };
 
-export const assertAiBudget = async (userId) => {
-  const usage = await getAiUsageToday(userId);
+export const assertAiBudget = async (userOrId) => {
+  const usage = await getAiUsageToday(userOrId);
   if (usage.used >= usage.limit) {
+    const upgradeHint =
+      usage.tier === 'free'
+        ? ' Upgrade to PortiAI Premium for higher daily AI limits and advanced generation.'
+        : '';
     const error = new Error(
-      `Your daily AI allowance (${usage.limit} requests) is used up. It resets at midnight UTC. ` +
+      `Your daily AI allowance (${usage.limit} requests) is used up. It resets at midnight UTC.${upgradeHint} ` +
         'Portfolio editing, preview and publishing are unaffected.'
     );
     error.status = 429;
@@ -43,6 +66,7 @@ export const assertAiBudget = async (userId) => {
   return usage;
 };
 
-export const recordAiUsage = async (userId) => {
+export const recordAiUsage = async (userOrId) => {
+  const userId = resolveUserId(userOrId);
   await AiUsage.updateOne({ userId, day: today() }, { $inc: { count: 1 } }, { upsert: true });
 };

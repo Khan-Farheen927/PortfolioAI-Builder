@@ -4,11 +4,14 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronRight,
   CircleUserRound,
+  Cpu,
+  Crown,
   ExternalLink,
   FolderOpen,
   Gauge,
   LayoutDashboard,
   LayoutTemplate,
+  Lock,
   LogOut,
   Menu,
   Newspaper,
@@ -17,11 +20,13 @@ import {
   Plus,
   Search,
   Settings,
+  Shield,
   Sparkles,
   X,
 } from 'lucide-react';
 import Logo from '../components/ui/Logo.jsx';
 import ThemeToggle from '../components/ui/ThemeToggle.jsx';
+import GlobalAlexaAssistant from '../components/alexa/GlobalAlexaAssistant.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { initials } from '../utils/format.js';
@@ -29,22 +34,24 @@ import { initials } from '../utils/format.js';
 const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/dashboard/builder', label: 'AI Builder', icon: Sparkles },
+  { to: '/dashboard/project-builder', label: 'AI Project Builder', icon: Cpu, premium: true },
   { to: '/dashboard/templates', label: 'Templates', icon: LayoutTemplate },
   { to: '/dashboard/portfolios', label: 'My Portfolios', icon: FolderOpen },
   { to: '/dashboard/analyzer', label: 'Analyzer', icon: Gauge },
   { to: '/dashboard/blog', label: 'Blog', icon: Newspaper },
-  { to: '/dashboard/settings', label: 'Settings', icon: Settings },
+  { to: '/dashboard/settings', label: 'Billing & Settings', icon: Settings },
 ];
 
 const TITLES = {
   '/dashboard': 'Dashboard',
-  '/dashboard/builder': 'AI Builder',
-  '/dashboard/templates': 'Templates',
+  '/dashboard/builder': 'AI Portfolio Builder',
+  '/dashboard/project-builder': 'AI Project Builder',
+  '/dashboard/templates': 'Template Catalogue',
   '/dashboard/portfolios': 'My Portfolios',
-  '/dashboard/analyzer': 'Analyzer',
-  '/dashboard/blog': 'Blog',
-  '/dashboard/settings': 'Settings',
-  '/dashboard/create': 'New portfolio',
+  '/dashboard/analyzer': 'Portfolio Analyzer',
+  '/dashboard/blog': 'Blog Studio',
+  '/dashboard/settings': 'Billing & Settings',
+  '/dashboard/create': 'New Portfolio',
 };
 
 function useClickOutside(onOutside) {
@@ -67,7 +74,7 @@ function useClickOutside(onOutside) {
 }
 
 export default function DashboardLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, isPremium, isAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
@@ -124,8 +131,8 @@ export default function DashboardLayout() {
     (location.pathname.includes('/edit') ? 'Portfolio editor' : location.pathname.includes('/publish') ? 'Published' : 'Workspace');
 
   const navItems = (onNavigate) => (
-    <nav aria-label="Workspace" className="flex flex-col gap-0.5">
-      {NAV.map(({ to, label, icon: Icon, end }) => (
+    <nav aria-label="Workspace" className="flex flex-col gap-1">
+      {NAV.map(({ to, label, icon: Icon, end, premium }) => (
         <NavLink
           key={to}
           to={to}
@@ -133,17 +140,41 @@ export default function DashboardLayout() {
           onClick={onNavigate}
           title={collapsed ? label : undefined}
           className={({ isActive }) =>
-            `flex items-center gap-2.5 rounded-md py-2 pl-2 pr-2.5 text-[13px] font-medium transition-colors ${
-              isActive
-                ? 'border-l-2 border-accent bg-accent-soft text-accent-hover'
-                : 'border-l-2 border-transparent text-muted hover:bg-surfaceRaised hover:text-ink'
+            `sidebar-link ${isActive ? 'sidebar-link-active' : ''} ${
+              collapsed ? 'lg:justify-center lg:px-0' : ''
+            }`
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <Icon
+                size={16}
+                className={`shrink-0 transition-colors ${isActive ? 'text-highlight' : ''}`}
+                aria-hidden="true"
+              />
+              <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
+              {premium && !isPremium ? (
+                <Lock size={11} className={`shrink-0 text-accent ${collapsed ? 'lg:hidden' : ''}`} aria-label="Premium" />
+              ) : null}
+            </>
+          )}
+        </NavLink>
+      ))}
+      {isAdmin ? (
+        <NavLink
+          to="/admin"
+          onClick={onNavigate}
+          title={collapsed ? 'Admin Panel' : undefined}
+          className={({ isActive }) =>
+            `mt-2 flex items-center gap-2.5 rounded-lg border border-brandCyan-line bg-brandCyan-soft py-2 pl-2.5 pr-3 text-[13px] font-semibold text-brandCyan-ink transition-all hover:opacity-95 ${
+              isActive ? 'ring-1 ring-brandCyan' : ''
             } ${collapsed ? 'lg:justify-center lg:px-0' : ''}`
           }
         >
-          <Icon size={16} className="shrink-0" aria-hidden="true" />
-          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
+          <Shield size={16} className="shrink-0" aria-hidden="true" />
+          <span className={`flex-1 truncate ${collapsed ? 'lg:hidden' : ''}`}>Admin Panel</span>
         </NavLink>
-      ))}
+      ) : null}
     </nav>
   );
 
@@ -161,7 +192,7 @@ export default function DashboardLayout() {
       ) : null}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col border-r border-line bg-surface transition-transform duration-200 lg:translate-x-0 ${
+        className={`sidebar-shell fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col border-r transition-transform duration-200 lg:translate-x-0 ${
           collapsed ? 'lg:w-[68px]' : ''
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
@@ -189,7 +220,7 @@ export default function DashboardLayout() {
               <button
                 type="button"
                 onClick={() => navigate('/dashboard/create')}
-                className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-accent-contrast"
+                className="btn-primary flex h-8 w-8 items-center justify-center rounded-md p-0"
                 aria-label="New portfolio"
                 title="New portfolio"
               >
@@ -228,7 +259,7 @@ export default function DashboardLayout() {
       </aside>
 
       <div className={`flex min-h-screen flex-col transition-[padding] duration-200 ${collapsed ? 'lg:pl-[68px]' : 'lg:pl-[248px]'}`}>
-        <header className="sticky top-0 z-30 border-b border-line bg-surface">
+        <header className="sticky top-0 z-30 border-b border-line glass-bar">
           <div className="flex h-14 items-center gap-3 px-4 sm:px-6">
             <button
               type="button"
@@ -261,6 +292,19 @@ export default function DashboardLayout() {
             </form>
 
             <div className="ml-auto flex items-center gap-2 sm:ml-2">
+              <Link
+                to={isPremium ? '/dashboard/settings' : '/premium'}
+                className={isPremium ? 'badge-premium hidden sm:inline-flex' : 'badge-free hidden hover:border-accent hover:text-ink sm:inline-flex'}
+              >
+                {isPremium ? (
+                  <>
+                    <Crown size={10} aria-hidden="true" />
+                    Premium
+                  </>
+                ) : (
+                  'Free · Upgrade'
+                )}
+              </Link>
               <ThemeToggle size="sm" />
               <div className="relative flex items-center gap-2" ref={profileRef}>
                 <button
@@ -315,20 +359,30 @@ export default function DashboardLayout() {
           </div>
         </header>
 
-        <main id="main" className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6">
+        <main
+          id="main"
+          className={
+            /^\/dashboard\/portfolio\/[^/]+\/edit/.test(location.pathname)
+              ? 'w-full max-w-none flex-1 px-0 py-0'
+              : 'mx-auto w-full max-w-[1240px] flex-1 px-4 py-6 sm:px-6'
+          }
+        >
           <Outlet />
         </main>
 
-        <footer className="border-t border-line px-4 py-4 sm:px-6">
-          <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-2 text-[11px] text-faint">
-            <p>© {new Date().getFullYear()} PortiAI</p>
-            <div className="flex items-center gap-4">
-              <NavLink to="/privacy" className="transition-colors hover:text-ink">Privacy</NavLink>
-              <NavLink to="/terms" className="transition-colors hover:text-ink">Terms</NavLink>
+        {!/^\/dashboard\/portfolio\/[^/]+\/edit/.test(location.pathname) && (
+          <footer className="border-t border-line px-4 py-4 sm:px-6">
+            <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-2 text-[11px] text-faint">
+              <p>© {new Date().getFullYear()} PortiAI</p>
+              <div className="flex items-center gap-4">
+                <NavLink to="/privacy" className="transition-colors hover:text-ink">Privacy</NavLink>
+                <NavLink to="/terms" className="transition-colors hover:text-ink">Terms</NavLink>
+              </div>
             </div>
-          </div>
-        </footer>
+          </footer>
+        )}
       </div>
+      <GlobalAlexaAssistant />
     </div>
   );
 }

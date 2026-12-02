@@ -1,7 +1,9 @@
 // lucide-react no longer ships brand icons, so GitHub/LinkedIn/X use neutral
 // glyphs with explicit accessible labels.
-import { Code2, Briefcase, Globe, Mail, MapPin, AtSign, ExternalLink, FileCode2, Newspaper } from 'lucide-react';
+import { useState } from 'react';
+import { Code2, Briefcase, Globe, Images, Mail, MapPin, AtSign, ExternalLink, FileCode2, Newspaper } from 'lucide-react';
 import { fontStack } from '../utils/templates.js';
+import { ImageLightbox } from '../components/ui/ImageLightbox.jsx';
 
 export const SECTION_LABELS = {
   about: 'About',
@@ -154,26 +156,105 @@ export const ContactDetails = ({ portfolio, className = '' }) => {
   );
 };
 
+export const getProjectGallery = (project) => {
+  const fromGallery = Array.isArray(project?.gallery)
+    ? project.gallery
+        .map((item) =>
+          typeof item === 'string'
+            ? { url: item, alt: '', caption: '' }
+            : { url: item?.url || '', alt: item?.alt || '', caption: item?.caption || '' }
+        )
+        .filter((item) => item.url)
+    : [];
+
+  if (fromGallery.length > 0) return fromGallery.slice(0, 12);
+
+  const fromShots = Array.isArray(project?.screenshots)
+    ? project.screenshots.filter(Boolean).map((url) => ({ url, alt: '', caption: '' }))
+    : [];
+  return fromShots.slice(0, 12);
+};
+
 export const ProjectLinks = ({ project, className = '' }) => {
+  const [lightboxIdx, setLightboxIdx] = useState(null);
+  const features = Array.isArray(project?.features) ? project.features.filter(Boolean).slice(0, 4) : [];
+  const galleryItems = getProjectGallery(project);
   const links = [
-    project.projectUrl ? { key: 'live', label: 'Live site', Icon: ExternalLink, url: project.projectUrl } : null,
-    project.githubUrl ? { key: 'code', label: 'Source', Icon: FileCode2, url: project.githubUrl } : null,
+    project?.projectUrl ? { key: 'live', label: 'Live site', Icon: ExternalLink, url: project.projectUrl } : null,
+    project?.githubUrl ? { key: 'code', label: 'Source', Icon: FileCode2, url: project.githubUrl } : null,
   ].filter(Boolean);
-  if (!links.length) return null;
+
+  if (!features.length && !galleryItems.length && !links.length) return null;
+
   return (
-    <div className={`flex flex-wrap items-center gap-3 ${className}`}>
-      {links.map(({ key, label, Icon, url }) => (
-        <a
-          key={key}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer external"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] underline-offset-4 hover:underline"
-        >
-          <Icon size={13} aria-hidden="true" />
-          {label}
-        </a>
-      ))}
+    <div className={`space-y-2.5 ${className}`}>
+      {features.length > 0 && (
+        <ul className="space-y-1 text-xs leading-relaxed opacity-85">
+          {features.map((feat, idx) => (
+            <li key={idx} className="flex items-start gap-1.5">
+              <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+              <span>{feat}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {galleryItems.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          {galleryItems.slice(0, 4).map((item, idx) => (
+            <button
+              key={`${item.url}-${idx}`}
+              type="button"
+              onClick={() => setLightboxIdx(idx)}
+              title={item.caption || item.alt || `Open gallery (${idx + 1}/${galleryItems.length})`}
+              className="group relative block overflow-hidden rounded-md border border-current/15 transition-transform hover:-translate-y-0.5 hover:opacity-95"
+            >
+              <img
+                src={item.url}
+                alt={item.alt || `${project?.name || 'Project'} screenshot ${idx + 1}`}
+                className="h-14 w-24 object-cover"
+                loading="lazy"
+              />
+              {idx === 3 && galleryItems.length > 4 && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/65 text-xs font-semibold text-white">
+                  +{galleryItems.length - 4}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {(links.length > 0 || galleryItems.length > 1) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {links.map(({ key, label, Icon, url }) => (
+            <a
+              key={key}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer external"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              <Icon size={13} aria-hidden="true" />
+              {label}
+            </a>
+          ))}
+          {galleryItems.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setLightboxIdx(0)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] underline-offset-4 hover:underline"
+            >
+              <Images size={13} aria-hidden="true" />
+              Gallery ({galleryItems.length})
+            </button>
+          )}
+        </div>
+      )}
+      <ImageLightbox
+        open={lightboxIdx !== null}
+        initialIndex={lightboxIdx || 0}
+        images={galleryItems}
+        onClose={() => setLightboxIdx(null)}
+      />
     </div>
   );
 };
@@ -237,6 +318,8 @@ export const splitSkills = (portfolio) => {
 /** Project cover used by image-led templates. */
 export const projectImage = (project, index = 0) => {
   if (project?.coverUrl) return project.coverUrl;
+  if (project?.gallery?.[0]?.url) return project.gallery[0].url;
+  if (project?.screenshots?.[0]) return project.screenshots[0];
   const fallbacks = [
     'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=1200&q=70',
     'https://images.unsplash.com/photo-1558655146-9f40138edfeb?auto=format&fit=crop&w=1200&q=70',

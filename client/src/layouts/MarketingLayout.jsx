@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom';
 import Navbar from '../components/marketing/Navbar.jsx';
 import Footer from '../components/marketing/Footer.jsx';
+import GlobalAlexaAssistant from '../components/alexa/GlobalAlexaAssistant.jsx';
 
 export default function MarketingLayout() {
   return (
@@ -16,6 +17,7 @@ export default function MarketingLayout() {
         <Outlet />
       </main>
       <Footer />
+      <GlobalAlexaAssistant />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowUpRight, Loader2, Lock, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, FileDown, Loader2, Lock, RefreshCw } from 'lucide-react';
 import PortfolioRenderer from '../templates/PortfolioRenderer.jsx';
 import { portfolioService } from '../services/portfolioService.js';
 
@@ -20,6 +20,30 @@ export default function PublicPortfolio() {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [blogEnabled, setBlogEnabled] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleDownloadPublicPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      await portfolioService.downloadPublicPdf(slug);
+    } catch {
+      /* ignore transient pdf download failure on public bar */
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleCopyPublicLink = async () => {
+    const url = typeof window !== 'undefined' ? window.location.href : `/p/${slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    } catch {
+      /* ignore clipboard permission refusal */
+    }
+  };
 
   const load = useCallback(async () => {
     setStatus('loading');
@@ -97,7 +121,30 @@ export default function PublicPortfolio() {
   return (
     <div className="min-h-screen">
       <PortfolioRenderer portfolio={portfolio} blogHref={blogEnabled ? `/p/${portfolio.slug}/blog` : undefined} />
-      <div className="border-t border-line bg-canvasAlt px-4 py-4 text-center">
+      <div className="flex flex-wrap items-center justify-center gap-4 border-t border-line bg-canvasAlt px-4 py-4 text-center">
+        <button
+          type="button"
+          onClick={handleDownloadPublicPdf}
+          disabled={downloadingPdf}
+          className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-inkSoft transition-colors hover:text-ink disabled:opacity-60"
+        >
+          {downloadingPdf ? (
+            <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <FileDown size={12} aria-hidden="true" />
+          )}
+          {downloadingPdf ? 'Generating PDF…' : 'Download Portfolio PDF'}
+        </button>
+        <span className="text-lineStrong" aria-hidden="true">·</span>
+        <button
+          type="button"
+          onClick={handleCopyPublicLink}
+          className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-inkSoft transition-colors hover:text-ink"
+        >
+          {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+          {copied ? 'Link Copied' : 'Copy Portfolio Link'}
+        </button>
+        <span className="text-lineStrong" aria-hidden="true">·</span>
         <Link
           to="/?ref=portfolio-footer"
           className="inline-flex items-center gap-1.5 text-[11px] font-medium text-faint transition-colors hover:text-ink"

@@ -6,6 +6,7 @@ import {
   Eye,
   ExternalLink,
   FileText,
+  FolderOpen,
   Globe2,
   Loader2,
   Newspaper,
@@ -20,6 +21,7 @@ import { PageHeader, SmartImage } from '../components/ui/Kit.jsx';
 import { Button, EmptyState, Field, Select, TextInput } from '../components/ui/Primitives.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
+import { MediaLibraryModal } from '../components/media/MediaLibraryModal.jsx';
 import Markdown, { estimateReadingTime } from '../utils/markdown.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { blogService } from '../services/blogService.js';
@@ -49,6 +51,7 @@ export default function BlogStudio() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newPost, setNewPost] = useState({ title: '', portfolioId: '', excerpt: '' });
   const [createError, setCreateError] = useState('');
@@ -155,14 +158,29 @@ export default function BlogStudio() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Blog"
-        description="Markdown posts with optional AI writing help. Drafts stay private; published posts appear on your portfolio’s blog page."
+        title="Blog Studio"
+        description="Markdown articles with reusable Media Library images, galleries, and optional AI writing help."
         actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!portfolios.length}>
-            <Plus size={14} aria-hidden="true" />
-            New post
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setMediaOpen(true)}>
+              <FolderOpen size={14} aria-hidden="true" />
+              Media Library
+            </Button>
+            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!portfolios.length}>
+              <Plus size={14} aria-hidden="true" />
+              New post
+            </Button>
+          </div>
         }
+      />
+
+      <MediaLibraryModal
+        open={mediaOpen}
+        onClose={() => setMediaOpen(false)}
+        multiple
+        defaultCategory="blog"
+        title="Blog & Portfolio Media Library"
+        onSelect={() => setMediaOpen(false)}
       />
 
       <div className="card flex flex-wrap items-center gap-2 p-3">

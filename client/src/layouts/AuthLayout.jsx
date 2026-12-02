@@ -22,34 +22,37 @@ export default function AuthLayout() {
 
       <div className="grid min-h-screen lg:grid-cols-[0.9fr_1fr]">
         {/* Brand panel */}
-        <aside className="hidden border-r border-line bg-surface px-10 py-9 lg:flex lg:flex-col lg:justify-between">
-          <Logo size="lg" className="w-fit" />
+        <aside className="sidebar-shell relative hidden overflow-hidden border-r px-10 py-9 lg:flex lg:flex-col lg:justify-between">
+          <div className="pointer-events-none absolute inset-0 ambient-studio-canvas opacity-85" aria-hidden="true" />
+          <Logo size="lg" className="relative z-10 w-fit" />
 
-          <div className="max-w-md">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent-hover">
-              Portfolio builder
-            </p>
-            <h1 className="mt-3 text-[30px] font-semibold leading-[1.15] tracking-[-0.025em] text-ink">
+          <div className="relative z-10 max-w-md">
+            <span className="eyebrow-accent">
+              AI Portfolio Studio
+            </span>
+            <h1 className="mt-4 text-[32px] font-semibold leading-[1.12] tracking-[-0.03em] text-ink">
               Create. Customize.
               <br />
-              Publish.
+              <span className="text-gradient-accent">
+                Publish with confidence.
+              </span>
             </h1>
-            <p className="mt-3 text-[14px] leading-6 text-muted">
-              Build a portfolio that opens doors to new opportunities. Six layouts, a live editor and a public link you
-              can share in minutes.
+            <p className="mt-3.5 text-[14px] leading-6 text-muted">
+              Build a portfolio that proves your craft — {TEMPLATE_COUNT} live-rendered templates, AI writing &amp;
+              project assistance, a 100-point analyzer, and selectable A4 PDF export.
             </p>
 
             <ul className="mt-7 space-y-2.5">
               {POINTS.map((point) => (
                 <li key={point} className="flex items-start gap-2.5 text-[13px] leading-6 text-muted">
-                  <Check size={14} className="mt-1 shrink-0 text-faint" aria-hidden="true" />
+                  <Check size={14} className="mt-1 shrink-0 text-brandCyan-ink" aria-hidden="true" />
                   {point}
                 </li>
               ))}
             </ul>
           </div>
 
-          <p className="text-[12px] text-faint">© {new Date().getFullYear()} PortiAI</p>
+          <p className="relative z-10 text-[12px] text-faint">© {new Date().getFullYear()} PortiAI</p>
         </aside>
 
         {/* Form panel */}

@@ -1,1092 +1,1794 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Plus,
-  Trash2,
-  ArrowUp,
   ArrowDown,
-  X,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  FolderOpen,
   ImagePlus,
-  Loader2,
-  UserRound,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { Button, Field, Select, Switch, TextArea, TextInput } from '../ui/Primitives.jsx';
+import { Button } from '../ui/Primitives.jsx';
 import AiAssist from './AiAssist.jsx';
+import { ProjectEditorModal } from './ProjectEditorModal.jsx';
+import { MediaLibraryModal } from '../media/MediaLibraryModal.jsx';
+import TemplatePicker from '../templates/TemplatePicker.jsx';
 import {
   emptyAchievement,
   emptyEducation,
   emptyExperience,
   emptyProject,
-  moveListItem,
-  parseTechnologyList,
-  updateListItem,
-  SECTION_DEFINITIONS,
+  normalizeProjectDraft,
+  setIn,
 } from '../../utils/portfolioDraft.js';
-import { ACCENT_SWATCHES, FONTS, isLegacyTemplateId, templateTheme } from '../../utils/templates.js';
-import { TEMPLATE_CATALOGUE, getCatalogueTemplate } from '../../data/templateCatalogue.js';
-import TemplatePicker from '../templates/TemplatePicker.jsx';
-import PortfolioRenderer from '../../templates/PortfolioRenderer.jsx';
-import TemplatePreviewFrame from '../marketing/TemplatePreviewFrame.jsx';
-import { wordCount } from '../../utils/format.js';
-import { uploadService } from '../../services/uploadService.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { uploadImage, uploadService } from '../../services/uploadService.js';
+
+const ACCENT_SWATCHES = ['#9333ea', '#a855f7', '#2563eb', '#0d9488', '#ea580c', '#e11d48', '#d97706'];
 
 /**
- * Photo control: uploads a file to the API (which stores it and returns a
- * URL), or accepts a hosted URL directly. The preview is circular so it
- * matches how templates render the portrait.
+ * Redesigned Center Content Editor of the Portfolio Builder.
+ * Renders ONLY the selected section with clean grouped cards, required/optional
+ * indicators, modal project management with multi-image galleries, Media Library
+ * integration, and contextual "Ask Alexa" hooks.
  */
-const PhotoField = ({ value, onChange }) => {
-  const toast = useToast();
-  const inputRef = useRef(null);
-  const [uploading, setUploading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const preview = value && !failed ? uploadService.resolveUrl(value) : '';
+export function PortfolioForm({
+  section,
+  draft,
+  meta = null,
+  onChange,
+  aiAvailable = false,
+  isPremium = false,
+  onFocusAlexaField,
+  onUpdateSlug,
+  onExportPdf,
+  onExportZip,
+  exportBusy = '',
+  onPublish,
+  publishing = false,
+  onCopyLink,
+  copied = false,
+}) {
+  const [slugInput, setSlugInput] = useState(() => meta?.slug || '');
+  const [slugBusy, setSlugBusy] = useState(false);
+  const [slugMessage, setSlugMessage] = useState('');
+  const [slugError, setSlugError] = useState('');
+  const update = (path, value) => onChange((current) => setIn(current, path, value));
 
-  const onFile = async (event) => {
+  const updateListItem = (listKey, index, patch) =>
+    onChange((current) => ({
+      ...current,
+      [listKey]: current[listKey].map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
+    }));
+
+  const addListItem = (listKey, factory) =>
+    onChange((current) => ({ ...current, [listKey]: [...current[listKey], factory()] }));
+
+  const removeListItem = (listKey, index) =>
+    onChange((current) => ({
+      ...current,
+      [listKey]: current[listKey].filter((_, idx) => idx !== index),
+    }));
+
+  const moveListItem = (listKey, index, delta) =>
+    onChange((current) => {
+      const next = [...current[listKey]];
+      const target = index + delta;
+      if (target < 0 || target >= next.length) return current;
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...current, [listKey]: next };
+    });
+
+  // Profile photo upload & Media Library state
+  const photoInputRef = useRef(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [photoLibraryOpen, setPhotoLibraryOpen] = useState(false);
+
+  // Skills quick-add inputs
+  const [techSkillInput, setTechSkillInput] = useState('');
+  const [softSkillInput, setSoftSkillInput] = useState('');
+
+  // Project modal state
+  const [projectModal, setProjectModal] = useState({ open: false, index: null, initial: null });
+
+  // Collapsible card state for Experience & Education
+  const [openExpIdx, setOpenExpIdx] = useState(0);
+  const [openEduIdx, setOpenEduIdx] = useState(0);
+  const [certsExpanded, setCertsExpanded] = useState(false);
+
+  const skillNamesList = (draft.skills || []).map((s) => s?.name).filter(Boolean);
+
+  const handlePhotoUpload = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    setUploading(true);
-    setFailed(false);
+    setPhotoError('');
+    setPhotoBusy(true);
     try {
-      const { url } = await uploadService.uploadImage(file);
-      onChange(url);
-      toast.success('Photo uploaded.', { description: 'Save the draft to keep it on this portfolio.' });
-    } catch (error) {
-      toast.error(error.message || 'The image could not be uploaded.');
+      const uploaded = await uploadImage(file, { maxDimension: 640, category: 'profile' });
+      update(['profile', 'photoUrl'], uploaded.url);
+    } catch (err) {
+      setPhotoError(err.message || 'Could not upload that image.');
     } finally {
-      setUploading(false);
+      setPhotoBusy(false);
     }
   };
 
-  return (
-    <div className="rounded-lg border border-line bg-surfaceRaised p-3">
-      <div className="flex items-center gap-3">
-        <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-lineStrong bg-canvasAlt">
-          {preview ? (
-            <img
-              src={preview}
-              alt="Current profile photograph"
-              className="h-full w-full object-cover object-top"
-              onError={() => setFailed(true)}
-            />
-          ) : (
-            <UserRound size={22} className="text-faint" aria-hidden="true" />
-          )}
-        </span>
-
-        <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-medium text-ink">Profile photo</p>
-          <p className="mt-0.5 text-[11px] leading-5 text-muted">
-            Square images work best. PNG, JPEG or WebP, resized to 512 px before upload.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              disabled={uploading}
-              className="btn-secondary btn-sm"
-            >
-              {uploading ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={12} aria-hidden="true" />}
-              {uploading ? 'Uploading…' : 'Upload image'}
-            </button>
-            {value ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange('');
-                  setFailed(false);
-                }}
-                className="btn-ghost btn-sm"
-              >
-                Remove
-              </button>
-            ) : null}
+  /* 1. BASIC INFORMATION */
+  if (section === 'profile') {
+    const { profile, socialLinks } = draft;
+    const resolvedPhoto = profile.photoUrl ? uploadService.resolveUrl(profile.photoUrl) : '';
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Basic Information</h2>
+            <p className="muted small">
+              Your core identity, portrait, professional introduction, and public contact links.
+            </p>
           </div>
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="sr-only"
-            onChange={onFile}
-            aria-label="Upload a profile photograph"
-          />
-        </div>
-      </div>
-
-      <label htmlFor="photoUrl" className="mt-3 block text-[11px] font-medium text-muted">
-        Or paste an image URL
-      </label>
-      <TextInput
-        id="photoUrl"
-        value={value}
-        onChange={(event) => {
-          setFailed(false);
-          onChange(event.target.value);
-        }}
-        placeholder="https://example.com/photo.jpg"
-        className="mt-1"
-      />
-    </div>
-  );
-};
-
-const ItemCard = ({ title, index, total, onMove, onRemove, children, removeLabel = 'Remove' }) => (
-  <div className="rounded-lg border border-line bg-surface p-4 shadow-xs">
-    <div className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-2.5">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">
-        {title} {index + 1}
-      </p>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => onMove(index, -1)}
-          disabled={index === 0}
-          className="rounded-md p-1 text-faint hover:bg-canvasAlt hover:text-ink disabled:opacity-30 transition-colors"
-          aria-label={`Move ${title} ${index + 1} up`}
-        >
-          <ArrowUp size={13} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => onMove(index, 1)}
-          disabled={index === total - 1}
-          className="rounded-md p-1 text-faint hover:bg-canvasAlt hover:text-ink disabled:opacity-30 transition-colors"
-          aria-label={`Move ${title} ${index + 1} down`}
-        >
-          <ArrowDown size={13} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => onRemove(index)}
-          className="rounded-md p-1 text-danger hover:bg-dangerSoft hover:text-danger transition-colors"
-          aria-label={`${removeLabel} ${title} ${index + 1}`}
-        >
-          <Trash2 size={13} aria-hidden="true" />
-        </button>
-      </div>
-    </div>
-    <div className="space-y-3.5">{children}</div>
-  </div>
-);
-
-const AddButton = ({ onClick, children }) => (
-  <Button variant="secondary" size="sm" onClick={onClick} className="mt-2 text-xs font-semibold">
-    <Plus size={13} aria-hidden="true" />
-    <span>{children}</span>
-  </Button>
-);
-
-const aiFacts = (draft) => ({
-  fullName: draft.profile.fullName,
-  title: draft.profile.title,
-  location: draft.profile.location,
-  skills: draft.skills.map((skill) => skill.name),
-  projects: draft.projects.slice(0, 5).map((project) => ({
-    name: project.name,
-    description: project.description,
-    technologies: project.technologies,
-  })),
-  education: draft.education
-    .map((item) => [item.degree, item.field, item.institution].filter(Boolean).join(', '))
-    .filter(Boolean)
-    .join('; '),
-  experience: draft.experience
-    .map((item) => [item.role, item.organization, item.responsibilities].filter(Boolean).join(' — '))
-    .filter(Boolean)
-    .join('; '),
-  achievements: draft.achievements.map((item) => item.title).filter(Boolean),
-});
-
-/* ------------------------------------------------------------ Profile ------------------------------------------------------------ */
-export function ProfileSection({ draft, setDraft }) {
-  const setProfile = (field, value) => setDraft({ ...draft, profile: { ...draft.profile, [field]: value } });
-  const setSocial = (field, value) =>
-    setDraft({ ...draft, socialLinks: { ...draft.socialLinks, [field]: value } });
-
-  const links = draft.profile.links || [];
-  const setLink = (index, patch) =>
-    setDraft({ ...draft, profile: { ...draft.profile, links: updateListItem(links, index, patch) } });
-
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Full name" htmlFor="fullName" required>
-          <TextInput
-            id="fullName"
-            value={draft.profile.fullName}
-            onChange={(event) => setProfile('fullName', event.target.value)}
-            maxLength={120}
-            placeholder="Aarav Mehta"
-            autoComplete="name"
-          />
-        </Field>
-        <Field label="Professional title" htmlFor="proTitle" hint="e.g. BCA Student · Frontend Developer">
-          <TextInput
-            id="proTitle"
-            value={draft.profile.title}
-            onChange={(event) => setProfile('title', event.target.value)}
-            maxLength={160}
-            placeholder="Frontend Developer"
-          />
-        </Field>
-        <Field label="Location" htmlFor="location">
-          <TextInput
-            id="location"
-            value={draft.profile.location}
-            onChange={(event) => setProfile('location', event.target.value)}
-            maxLength={120}
-            placeholder="Rohtak, Haryana"
-            autoComplete="address-level2"
-          />
-        </Field>
-        <Field label="Contact email" htmlFor="contactEmail" hint="Shown on the public portfolio if you add it.">
-          <TextInput
-            id="contactEmail"
-            type="email"
-            value={draft.profile.contactEmail}
-            onChange={(event) => setProfile('contactEmail', event.target.value)}
-            maxLength={254}
-            placeholder="you@example.com"
-          />
-        </Field>
-      </div>
-
-      <PhotoField value={draft.profile.photoUrl} onChange={(next) => setProfile('photoUrl', next)} />
-
-      <Field
-        label="Professional summary"
-        htmlFor="summary"
-        hint={`${wordCount(draft.profile.summary)} words · two or three sentences shown near the top of the portfolio.`}
-      >
-        <TextArea
-          id="summary"
-          value={draft.profile.summary}
-          onChange={(event) => setProfile('summary', event.target.value)}
-          maxLength={1200}
-          rows={3}
-          placeholder="Final-year BCA student focused on frontend development with React and Node.js. Looking for an internship where I can ship real features."
-        />
-      </Field>
-      <AiAssist
-        kind="summary"
-        label="Draft a summary with AI"
-        buildInput={() => aiFacts(draft)}
-        onApply={(text) => setProfile('summary', text)}
-      />
-
-      <Field
-        label="Professional biography"
-        htmlFor="bio"
-        hint={`${wordCount(draft.profile.bio)} words · a longer introduction with your background and goals.`}
-      >
-        <TextArea
-          id="bio"
-          value={draft.profile.bio}
-          onChange={(event) => setProfile('bio', event.target.value)}
-          maxLength={3000}
-          rows={6}
-          placeholder="Write about what you study, what you have built and what you want to do next."
-        />
-      </Field>
-      <AiAssist
-        kind="bio"
-        label="Write biography with AI"
-        buildInput={() => aiFacts(draft)}
-        onApply={(text) => setProfile('bio', text)}
-      />
-
-      <fieldset className="rounded border border-line p-3">
-        <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Professional links</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="GitHub" htmlFor="github">
-            <TextInput
-              id="github"
-              value={draft.socialLinks.github}
-              onChange={(event) => setSocial('github', event.target.value)}
-              placeholder="https://github.com/username"
-            />
-          </Field>
-          <Field label="LinkedIn" htmlFor="linkedin">
-            <TextInput
-              id="linkedin"
-              value={draft.socialLinks.linkedin}
-              onChange={(event) => setSocial('linkedin', event.target.value)}
-              placeholder="https://linkedin.com/in/username"
-            />
-          </Field>
-          <Field label="Website" htmlFor="website">
-            <TextInput
-              id="website"
-              value={draft.socialLinks.website}
-              onChange={(event) => setSocial('website', event.target.value)}
-              placeholder="https://your-site.com"
-            />
-          </Field>
-          <Field label="Twitter / X" htmlFor="twitter">
-            <TextInput
-              id="twitter"
-              value={draft.socialLinks.twitter}
-              onChange={(event) => setSocial('twitter', event.target.value)}
-              placeholder="https://x.com/username"
-            />
-          </Field>
         </div>
 
-        <div className="mt-3 border-t border-line pt-3">
-          <p className="text-xs font-medium text-ink">Additional links</p>
-          <div className="mt-2 space-y-2">
-            {links.map((link, index) => (
-              <div key={index} className="flex flex-col gap-2 sm:flex-row">
-                <TextInput
-                  value={link.label}
-                  onChange={(event) => setLink(index, { label: event.target.value })}
-                  placeholder="Label (e.g. Project notes)"
-                  aria-label={`Link ${index + 1} label`}
-                  maxLength={60}
-                />
-                <TextInput
-                  value={link.url}
-                  onChange={(event) => setLink(index, { url: event.target.value })}
-                  placeholder="https://…"
-                  aria-label={`Link ${index + 1} URL`}
+        {/* Profile Portrait Card */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Profile Photo</div>
+          <div className="photo-uploader">
+            <div className="photo-uploader-preview" aria-hidden="true">
+              {resolvedPhoto ? (
+                <img src={resolvedPhoto} alt="" />
+              ) : (
+                <span>{(profile.fullName || '?').trim().slice(0, 2).toUpperCase() || '?'}</span>
+              )}
+            </div>
+            <div className="stack-xs" style={{ flex: 1 }}>
+              <span className="field-label">
+                Headshot or Avatar <span className="portiai-opt-badge">Optional</span>
+              </span>
+              <div className="row wrap gap-8">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  hidden
+                  onChange={handlePhotoUpload}
                 />
                 <Button
-                  variant="ghost"
                   size="sm"
-                  className="text-danger"
-                  onClick={() =>
-                    setDraft({ ...draft, profile: { ...draft.profile, links: links.filter((_, i) => i !== index) } })
-                  }
-                  aria-label={`Remove link ${index + 1}`}
+                  variant="secondary"
+                  disabled={photoBusy}
+                  onClick={() => photoInputRef.current?.click()}
                 >
-                  <Trash2 size={13} aria-hidden="true" />
+                  <ImagePlus size={14} />
+                  {photoBusy ? 'Uploading...' : profile.photoUrl ? 'Replace Photo' : 'Upload Photo'}
                 </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPhotoLibraryOpen(true)}
+                >
+                  <FolderOpen size={14} /> Media Library
+                </Button>
+                {profile.photoUrl && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => update(['profile', 'photoUrl'], '')}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
+              <span className="field-hint">
+                PNG, JPG, or WebP · Auto-cropped cleanly across templates
+              </span>
+              {photoError && (
+                <span className="field-error" role="alert">
+                  {photoError}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <MediaLibraryModal
+            open={photoLibraryOpen}
+            onClose={() => setPhotoLibraryOpen(false)}
+            multiple={false}
+            defaultCategory="profile"
+            title="Choose Profile Photo"
+            onSelect={(chosen) => {
+              if (chosen?.url) update(['profile', 'photoUrl'], chosen.url);
+            }}
+          />
+        </div>
+
+        {/* Identity & Contact Card */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Identity & Contact</div>
+
+          <label className="field">
+            <span className="field-label">
+              Portfolio Workspace Title <span className="portiai-req-badge">Required</span>
+            </span>
+            <input
+              className="input"
+              value={draft.title}
+              maxLength={140}
+              onChange={(e) => update('title', e.target.value)}
+              placeholder="e.g. Riya Mahra — Full Stack Developer Portfolio"
+            />
+          </label>
+
+          <div className="grid-2">
+            <label className="field">
+              <span className="field-label">
+                Full Name <span className="portiai-req-badge">Required</span>
+              </span>
+              <input
+                className="input"
+                value={profile.fullName}
+                maxLength={120}
+                onChange={(e) => update(['profile', 'fullName'], e.target.value)}
+                placeholder="Riya Mahra"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">
+                Professional Title <span className="portiai-req-badge">Required</span>
+              </span>
+              <input
+                className="input"
+                value={profile.title}
+                maxLength={160}
+                onChange={(e) => update(['profile', 'title'], e.target.value)}
+                placeholder="Full Stack Developer"
+              />
+            </label>
+          </div>
+
+          <div className="grid-2">
+            <label className="field">
+              <span className="field-label">
+                Location <span className="portiai-opt-badge">Optional</span>
+              </span>
+              <input
+                className="input"
+                value={profile.location}
+                maxLength={120}
+                onChange={(e) => update(['profile', 'location'], e.target.value)}
+                placeholder="Bengaluru, India · Remote"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">
+                Public Contact Email <span className="portiai-opt-badge">Optional</span>
+              </span>
+              <input
+                className="input"
+                type="email"
+                value={profile.contactEmail}
+                onChange={(e) => update(['profile', 'contactEmail'], e.target.value)}
+                placeholder="hello@yourdomain.dev"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Summary & About Me Card */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Headline Summary & About Me</div>
+
+          <label className="field">
+            <div className="row between wrap gap-8">
+              <span className="field-label">
+                Short Summary <span className="portiai-opt-badge">Hero Subheadline · 1–2 sentences</span>
+              </span>
+              {onFocusAlexaField && (
+                <button
+                  type="button"
+                  className="chip chip-accent"
+                  style={{ cursor: 'pointer', fontSize: 11.5 }}
+                  onClick={() =>
+                    onFocusAlexaField({
+                      section: 'profile',
+                      field: 'summary',
+                      fieldLabel: 'Short Summary',
+                      currentValue: profile.summary,
+                      onInsert: (val) => update(['profile', 'summary'], val),
+                    })
+                  }
+                >
+                  <Sparkles size={12} /> Ask Alexa
+                </button>
+              )}
+            </div>
+            <textarea
+              className="textarea"
+              rows={2}
+              maxLength={600}
+              value={profile.summary}
+              onChange={(e) => update(['profile', 'summary'], e.target.value)}
+              placeholder="What you build, who you build it for, and what sets your engineering work apart."
+            />
+          </label>
+
+          <AiAssist
+            label="Generate summary with AI"
+            kind="summary"
+            buildInput={() => ({
+              fullName: profile.fullName,
+              role: profile.title,
+              skills: skillNamesList,
+              notes: profile.bio || profile.summary,
+            })}
+            onApply={(text) => update(['profile', 'summary'], text)}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  /* 2. ABOUT ME */
+  if (section === 'about') {
+    const { profile } = draft;
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">About Me</h2>
+            <p className="muted small">
+              Write a clear, authentic 1–2 paragraph biography covering your background, core stack, and engineering or design focus.
+            </p>
+          </div>
+          {onFocusAlexaField && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                onFocusAlexaField({
+                  section: 'about',
+                  field: 'bio',
+                  fieldLabel: 'About Me (Bio)',
+                  currentValue: profile.bio,
+                  onInsert: (val) => update(['profile', 'bio'], val),
+                })
+              }
+            >
+              <Sparkles size={14} /> Ask Alexa
+            </Button>
+          )}
+        </div>
+
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Biography &amp; Career Focus</div>
+          <label className="field">
+            <div className="row between wrap gap-8">
+              <span className="field-label">
+                About Me (Bio) <span className="portiai-req-badge">Recommended</span>
+              </span>
+              <span className="muted small">{(profile.bio || '').length} / 2000</span>
+            </div>
+            <textarea
+              className="textarea"
+              rows={7}
+              maxLength={2000}
+              value={profile.bio}
+              onChange={(e) => update(['profile', 'bio'], e.target.value)}
+              placeholder="Example: I am a Full Stack Developer specializing in React, TypeScript, and Node.js. I enjoy designing clean REST APIs, intuitive user interfaces, and reliable production systems..."
+            />
+            <span className="field-hint">
+              Tip: You can share rough bullet points in English, Hindi, or Hinglish with Alexa and insert the polished paragraph here.
+            </span>
+          </label>
+
+          <AiAssist
+            label="Generate bio with AI"
+            kind="bio"
+            buildInput={() => ({
+              fullName: profile.fullName,
+              role: profile.title,
+              skills: skillNamesList,
+              highlights: draft.projects.map((p) => p.name).filter(Boolean),
+              notes: profile.summary || profile.bio,
+            })}
+            onApply={(text) => update(['profile', 'bio'], text)}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  /* 8. SOCIAL LINKS */
+  if (section === 'social') {
+    const { profile, socialLinks } = draft;
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Social Links</h2>
+            <p className="muted small">
+              Connect your GitHub, LinkedIn, X/Twitter, personal domain, and custom portfolio links.
+            </p>
+          </div>
+          {onFocusAlexaField && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                onFocusAlexaField({
+                  section: 'social',
+                  field: 'socialLinks',
+                  fieldLabel: 'Social Links',
+                  currentValue: [socialLinks.github, socialLinks.linkedin, socialLinks.website]
+                    .filter(Boolean)
+                    .join(', '),
+                })
+              }
+            >
+              <Sparkles size={14} /> Ask Alexa
+            </Button>
+          )}
+        </div>
+
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Primary Profiles</div>
+          <div className="grid-2">
+            <label className="field">
+              <span className="field-label">GitHub</span>
+              <input
+                className="input"
+                value={socialLinks.github}
+                onChange={(e) => update(['socialLinks', 'github'], e.target.value)}
+                placeholder="https://github.com/username"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">LinkedIn</span>
+              <input
+                className="input"
+                value={socialLinks.linkedin}
+                onChange={(e) => update(['socialLinks', 'linkedin'], e.target.value)}
+                placeholder="https://linkedin.com/in/username"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">X / Twitter</span>
+              <input
+                className="input"
+                value={socialLinks.twitter}
+                onChange={(e) => update(['socialLinks', 'twitter'], e.target.value)}
+                placeholder="https://x.com/username"
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Personal Website</span>
+              <input
+                className="input"
+                value={socialLinks.website}
+                onChange={(e) => update(['socialLinks', 'website'], e.target.value)}
+                placeholder="https://yourdomain.dev"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="portiai-form-group-card">
+          <div className="row between">
+            <div className="portiai-form-group-title" style={{ marginBottom: 0 }}>
+              Additional Custom Links
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                update(['profile', 'links'], [...(profile.links || []), { label: '', url: '' }])
+              }
+            >
+              <Plus size={14} /> Add Link
+            </Button>
+          </div>
+          <p className="muted small">
+            Add links to Behance, Dribbble, LeetCode, Medium, or a downloadable resume.
+          </p>
+          {(profile.links || []).map((link, idx) => (
+            <div key={idx} className="row gap-8">
+              <input
+                className="input"
+                placeholder="Label (e.g. Behance, LeetCode)"
+                value={link.label}
+                onChange={(e) => {
+                  const next = profile.links.map((l, i) =>
+                    i === idx ? { ...l, label: e.target.value } : l
+                  );
+                  update(['profile', 'links'], next);
+                }}
+              />
+              <input
+                className="input"
+                placeholder="https://..."
+                value={link.url}
+                onChange={(e) => {
+                  const next = profile.links.map((l, i) =>
+                    i === idx ? { ...l, url: e.target.value } : l
+                  );
+                  update(['profile', 'links'], next);
+                }}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Remove link"
+                onClick={() =>
+                  update(
+                    ['profile', 'links'],
+                    profile.links.filter((_, i) => i !== idx)
+                  )
+                }
+              >
+                <Trash2 size={14} />
+              </Button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  /* 2. SKILLS (Matches Portfolio.skills = [{ name, category: 'technical' | 'soft' }]) */
+  if (section === 'skills') {
+    const technicalSkills = (draft.skills || []).filter((s) => s?.category !== 'soft');
+    const softSkills = (draft.skills || []).filter((s) => s?.category === 'soft');
+
+    const appendSkills = (rawString, category) => {
+      const candidates = String(rawString || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!candidates.length) return;
+      onChange((curr) => {
+        const existingNames = new Set((curr.skills || []).map((s) => s.name?.toLowerCase()));
+        const additions = [];
+        for (const name of candidates) {
+          if (!existingNames.has(name.toLowerCase())) {
+            existingNames.add(name.toLowerCase());
+            additions.push({ name: name.slice(0, 80), category });
+          }
+        }
+        return { ...curr, skills: [...(curr.skills || []), ...additions].slice(0, 40) };
+      });
+    };
+
+    const removeSkillByName = (name, category) => {
+      onChange((curr) => ({
+        ...curr,
+        skills: (curr.skills || []).filter(
+          (s) => !(s.name === name && (s.category || 'technical') === category)
+        ),
+      }));
+    };
+
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Skills</h2>
+            <p className="muted small">
+              Organize your technical stack and collaboration strengths ({(draft.skills || []).length} / 40 skills).
+            </p>
+          </div>
+          {onFocusAlexaField && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                onFocusAlexaField({
+                  section: 'skills',
+                  field: 'skills',
+                  fieldLabel: 'Technical & Soft Skills',
+                  currentValue: skillNamesList.join(', '),
+                  onInsert: (val) => appendSkills(val, 'technical'),
+                })
+              }
+            >
+              <Sparkles size={14} /> Ask Alexa
+            </Button>
+          )}
+        </div>
+
+        {/* Technical Skills Card */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">
+            Technical Skills ({technicalSkills.length})
+          </div>
+          <div className="row gap-8">
+            <input
+              className="input"
+              value={techSkillInput}
+              placeholder="Type skills separated by commas (e.g. React, TypeScript, Node.js, PostgreSQL)"
+              onChange={(e) => setTechSkillInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  appendSkills(techSkillInput, 'technical');
+                  setTechSkillInput('');
+                }
+              }}
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                appendSkills(techSkillInput, 'technical');
+                setTechSkillInput('');
+              }}
+            >
+              <Plus size={14} /> Add
+            </Button>
+          </div>
+
+          {technicalSkills.length === 0 ? (
+            <p className="muted small">
+              No technical skills added yet. Add programming languages, frameworks, databases, and tools.
+            </p>
+          ) : (
+            <div className="row wrap gap-6">
+              {technicalSkills.map((s) => (
+                <span key={`tech-${s.name}`} className="chip" style={{ gap: 6 }}>
+                  {s.name}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${s.name}`}
+                    onClick={() => removeSkillByName(s.name, s.category || 'technical')}
+                    style={{ opacity: 0.7, cursor: 'pointer' }}
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Soft Skills Card */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">
+            Collaboration & Soft Skills ({softSkills.length})
+          </div>
+          <div className="row gap-8">
+            <input
+              className="input"
+              value={softSkillInput}
+              placeholder="e.g. System Architecture, Code Review, Agile Delivery, Technical Writing"
+              onChange={(e) => setSoftSkillInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  appendSkills(softSkillInput, 'soft');
+                  setSoftSkillInput('');
+                }
+              }}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                appendSkills(softSkillInput, 'soft');
+                setSoftSkillInput('');
+              }}
+            >
+              <Plus size={14} /> Add
+            </Button>
+          </div>
+
+          {softSkills.length > 0 && (
+            <div className="row wrap gap-6">
+              {softSkills.map((s) => (
+                <span key={`soft-${s.name}`} className="chip" style={{ gap: 6 }}>
+                  {s.name}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${s.name}`}
+                    onClick={() => removeSkillByName(s.name, 'soft')}
+                    style={{ opacity: 0.7, cursor: 'pointer' }}
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <AiAssist
+            label="Suggest skills from my profile & projects"
+            kind="skills"
+            applyShape="skills"
+            buildInput={() => ({
+              role: draft.profile?.title,
+              notes: [
+                draft.profile?.bio,
+                ...(draft.projects || []).map((p) => `${p.name}: ${(p.technologies || []).join(', ')}`),
+              ]
+                .filter(Boolean)
+                .join('\n'),
+            })}
+            onApply={({ technical = [], soft = [] }) => {
+              appendSkills(technical.join(', '), 'technical');
+              appendSkills(soft.join(', '), 'soft');
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  /* 3. PROJECTS (Card List + Modal Editor with Multi-Image Gallery!) */
+  if (section === 'projects') {
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Projects</h2>
+            <p className="muted small">
+              Showcase real builds with multi-image screenshot galleries, cover images, tech tags, and live links.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() =>
+              setProjectModal({ open: true, index: null, initial: emptyProject() })
+            }
+          >
+            <Plus size={14} /> Add Project
+          </Button>
+        </div>
+
+        {draft.projects.length === 0 ? (
+          <div className="portiai-empty-section-card">
+            <strong>No projects added yet</strong>
+            <p className="muted small">
+              Add 2–4 signature projects with real screenshots, architecture details, and GitHub/live demo links.
+            </p>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() =>
+                setProjectModal({ open: true, index: null, initial: emptyProject() })
+              }
+            >
+              <Plus size={14} /> Add Your First Project
+            </Button>
+          </div>
+        ) : (
+          <div className="stack-sm">
+            {draft.projects.map((rawProj, idx) => {
+              const proj = normalizeProjectDraft(rawProj);
+              const rawCover = proj.coverUrl || proj.gallery?.[0]?.url || proj.screenshots?.[0] || '';
+              const cover = rawCover ? uploadService.resolveUrl(rawCover) : '';
+              const galleryCount = proj.gallery?.length || proj.screenshots?.length || 0;
+              return (
+                <div key={idx} className="portiai-project-summary-card">
+                  <div
+                    className="portiai-project-summary-thumb"
+                    onClick={() =>
+                      setProjectModal({ open: true, index: idx, initial: proj })
+                    }
+                  >
+                    {cover ? (
+                      <img src={cover} alt={proj.name || 'Project cover'} loading="lazy" />
+                    ) : (
+                      <div className="portiai-project-thumb-placeholder">
+                        <ImagePlus size={18} />
+                        <span>Add Gallery</span>
+                      </div>
+                    )}
+                    {galleryCount > 0 && (
+                      <span className="portiai-gallery-count-pill">
+                        {galleryCount} {galleryCount === 1 ? 'image' : 'images'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="portiai-project-summary-body">
+                    <div className="row between wrap gap-8">
+                      <div>
+                        <strong style={{ fontSize: 15 }}>
+                          {proj.name || `Untitled Project #${idx + 1}`}
+                        </strong>
+                        {proj.category && (
+                          <span className="faint small" style={{ marginLeft: 8 }}>
+                            · {proj.category}
+                          </span>
+                        )}
+                      </div>
+                      <div className="row gap-4">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={idx === 0}
+                          onClick={() => moveListItem('projects', idx, -1)}
+                          aria-label="Move project up"
+                        >
+                          <ArrowUp size={14} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={idx === draft.projects.length - 1}
+                          onClick={() => moveListItem('projects', idx, 1)}
+                          aria-label="Move project down"
+                        >
+                          <ArrowDown size={14} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            setProjectModal({ open: true, index: idx, initial: proj })
+                          }
+                        >
+                          <Pencil size={13} /> Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => removeListItem('projects', idx)}
+                          aria-label="Delete project"
+                        >
+                          <Trash2 size={14} />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <p className="muted small" style={{ margin: '6px 0 8px' }}>
+                      {(proj.shortDescription || proj.description || 'No description yet — click Edit to add details and screenshots.').slice(
+                        0,
+                        180
+                      )}
+                      {(proj.shortDescription || proj.description || '').length > 180 ? '...' : ''}
+                    </p>
+
+                    <div className="row wrap gap-6">
+                      {(proj.technologies || []).slice(0, 6).map((t) => (
+                        <span key={t} className="chip" style={{ fontSize: 11 }}>
+                          {t}
+                        </span>
+                      ))}
+                      {proj.projectUrl && (
+                        <span className="badge badge-success" style={{ fontSize: 10.5 }}>
+                          Live URL
+                        </span>
+                      )}
+                      {proj.githubUrl && (
+                        <span className="badge" style={{ fontSize: 10.5 }}>
+                          GitHub
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <ProjectEditorModal
+          open={projectModal.open}
+          initialProject={projectModal.initial}
+          isNew={projectModal.index === null}
+          aiAvailable={aiAvailable}
+          isPremium={isPremium}
+          profileContext={draft.profile}
+          onAskAlexa={onFocusAlexaField}
+          onClose={() => setProjectModal({ open: false, index: null, initial: null })}
+          onSave={(savedProject) => {
+            if (projectModal.index === null) {
+              onChange((current) => ({
+                ...current,
+                projects: [...(current.projects || []), savedProject],
+              }));
+            } else {
+              updateListItem('projects', projectModal.index, savedProject);
+            }
+            setProjectModal({ open: false, index: null, initial: null });
+          }}
+        />
+      </div>
+    );
+  }
+
+  /* 4. EXPERIENCE */
+  if (section === 'experience') {
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Experience</h2>
+            <p className="muted small">
+              Full-time roles, internships, freelance engagements, or open-source maintainership.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              const nextIdx = draft.experience.length;
+              addListItem('experience', emptyExperience);
+              setOpenExpIdx(nextIdx);
+            }}
+          >
+            <Plus size={14} /> Add Experience
+          </Button>
+        </div>
+
+        {draft.experience.length === 0 && (
+          <div className="portiai-empty-section-card">
+            <strong>No work experience entries yet</strong>
+            <p className="muted small">
+              Include internships, part-time roles, freelance builds, or campus engineering leadership.
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                addListItem('experience', emptyExperience);
+                setOpenExpIdx(0);
+              }}
+            >
+              <Plus size={14} /> Add First Role
+            </Button>
+          </div>
+        )}
+
+        {draft.experience.map((exp, idx) => {
+          const isOpen = openExpIdx === idx;
+          return (
+            <div key={idx} className="portiai-form-group-card">
+              <div
+                className="row between gap-8"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setOpenExpIdx(isOpen ? -1 : idx)}
+              >
+                <div>
+                  <strong style={{ fontSize: 14.5 }}>
+                    {exp.role || `Role #${idx + 1}`}
+                    {exp.organization ? ` · ${exp.organization}` : ''}
+                  </strong>
+                  <div className="faint small">
+                    {[exp.startDate, exp.endDate].filter(Boolean).join(' — ') || 'Click to edit dates & responsibilities'}
+                  </div>
+                </div>
+                <div className="row gap-4" onClick={(e) => e.stopPropagation()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={idx === 0}
+                    onClick={() => moveListItem('experience', idx, -1)}
+                    aria-label="Move role up"
+                  >
+                    <ArrowUp size={14} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={idx === draft.experience.length - 1}
+                    onClick={() => moveListItem('experience', idx, 1)}
+                    aria-label="Move role down"
+                  >
+                    <ArrowDown size={14} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => removeListItem('experience', idx)}
+                    aria-label="Delete role"
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setOpenExpIdx(isOpen ? -1 : idx)}
+                    aria-label={isOpen ? 'Collapse role' : 'Expand role'}
+                  >
+                    {isOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </Button>
+                </div>
+              </div>
+
+              {isOpen && (
+                <div className="stack-sm" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+                  <div className="grid-2">
+                    <label className="field">
+                      <span className="field-label">
+                        Role Title <span className="portiai-req-badge">Required</span>
+                      </span>
+                      <input
+                        className="input"
+                        value={exp.role}
+                        placeholder="Software Engineer Intern"
+                        onChange={(e) => updateListItem('experience', idx, { role: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">
+                        Company / Organization <span className="portiai-req-badge">Required</span>
+                      </span>
+                      <input
+                        className="input"
+                        value={exp.organization}
+                        placeholder="Razorpay / Acme Labs"
+                        onChange={(e) => updateListItem('experience', idx, { organization: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid-2">
+                    <label className="field">
+                      <span className="field-label">Start Date</span>
+                      <input
+                        className="input"
+                        value={exp.startDate}
+                        placeholder="Jan 2024"
+                        onChange={(e) => updateListItem('experience', idx, { startDate: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">End Date</span>
+                      <input
+                        className="input"
+                        value={exp.endDate}
+                        placeholder="Present"
+                        onChange={(e) => updateListItem('experience', idx, { endDate: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="field">
+                    <div className="row between wrap gap-8">
+                      <span className="field-label">Responsibilities</span>
+                      {onFocusAlexaField && (
+                        <button
+                          type="button"
+                          className="chip chip-accent"
+                          style={{ cursor: 'pointer', fontSize: 11.5 }}
+                          onClick={() =>
+                            onFocusAlexaField({
+                              section: 'experience',
+                              field: 'experience.responsibilities',
+                              fieldLabel: `Responsibilities (${exp.role || `Role #${idx + 1}`})`,
+                              currentValue: exp.responsibilities,
+                              onInsert: (val) => updateListItem('experience', idx, { responsibilities: val }),
+                            })
+                          }
+                        >
+                          <Sparkles size={12} /> Ask Alexa
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      className="textarea"
+                      rows={3}
+                      value={exp.responsibilities}
+                      placeholder="What you owned, engineered, or collaborated on..."
+                      onChange={(e) => updateListItem('experience', idx, { responsibilities: e.target.value })}
+                    />
+                  </label>
+
+                  <AiAssist
+                    label="Polish responsibilities with AI"
+                    kind="experience"
+                    buildInput={() => ({
+                      role: exp.role,
+                      organization: exp.organization,
+                      notes: exp.responsibilities || exp.achievements,
+                    })}
+                    onApply={(text) => updateListItem('experience', idx, { responsibilities: text })}
+                  />
+
+                  <label className="field">
+                    <span className="field-label">
+                      Key Outcomes / Achievements <span className="portiai-opt-badge">Optional</span>
+                    </span>
+                    <textarea
+                      className="textarea"
+                      rows={2}
+                      value={exp.achievements}
+                      placeholder="Concrete metrics, shipped releases, or latency improvements..."
+                      onChange={(e) => updateListItem('experience', idx, { achievements: e.target.value })}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  /* 5. EDUCATION (& CERTIFICATIONS) */
+  if (section === 'education') {
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Education</h2>
+            <p className="muted small">
+              Degrees, coursework, academic distinction, and certifications.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              const nextIdx = draft.education.length;
+              addListItem('education', emptyEducation);
+              setOpenEduIdx(nextIdx);
+            }}
+          >
+            <Plus size={14} /> Add Education
+          </Button>
+        </div>
+
+        {draft.education.length === 0 && (
+          <div className="portiai-empty-section-card">
+            <strong>No education entries yet</strong>
+            <p className="muted small">
+              Add your university degree, diploma, or technical bootcamp credentials.
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                addListItem('education', emptyEducation);
+                setOpenEduIdx(0);
+              }}
+            >
+              <Plus size={14} /> Add Education
+            </Button>
+          </div>
+        )}
+
+        {draft.education.map((edu, idx) => {
+          const isOpen = openEduIdx === idx;
+          return (
+            <div key={idx} className="portiai-form-group-card">
+              <div
+                className="row between gap-8"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setOpenEduIdx(isOpen ? -1 : idx)}
+              >
+                <div>
+                  <strong style={{ fontSize: 14.5 }}>
+                    {edu.degree || `Degree #${idx + 1}`}
+                    {edu.institution ? ` · ${edu.institution}` : ''}
+                  </strong>
+                  <div className="faint small">
+                    {[edu.field, [edu.startDate, edu.endDate].filter(Boolean).join(' – ')]
+                      .filter(Boolean)
+                      .join(' · ') || 'Click to edit academic details'}
+                  </div>
+                </div>
+                <div className="row gap-4" onClick={(e) => e.stopPropagation()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => removeListItem('education', idx)}
+                    aria-label="Delete education entry"
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setOpenEduIdx(isOpen ? -1 : idx)}
+                  >
+                    {isOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </Button>
+                </div>
+              </div>
+
+              {isOpen && (
+                <div className="stack-sm" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+                  <div className="grid-2">
+                    <label className="field">
+                      <span className="field-label">
+                        Institution <span className="portiai-req-badge">Required</span>
+                      </span>
+                      <input
+                        className="input"
+                        value={edu.institution}
+                        placeholder="University / College Name"
+                        onChange={(e) => updateListItem('education', idx, { institution: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">
+                        Degree <span className="portiai-req-badge">Required</span>
+                      </span>
+                      <input
+                        className="input"
+                        value={edu.degree}
+                        placeholder="B.Tech / BCA / B.Sc"
+                        onChange={(e) => updateListItem('education', idx, { degree: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Field of Study</span>
+                      <input
+                        className="input"
+                        value={edu.field}
+                        placeholder="Computer Science & Engineering"
+                        onChange={(e) => updateListItem('education', idx, { field: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Grade / CGPA</span>
+                      <input
+                        className="input"
+                        value={edu.grade}
+                        placeholder="8.9 CGPA"
+                        onChange={(e) => updateListItem('education', idx, { grade: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Start Year</span>
+                      <input
+                        className="input"
+                        value={edu.startDate}
+                        placeholder="2022"
+                        onChange={(e) => updateListItem('education', idx, { startDate: e.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Graduation Year</span>
+                      <input
+                        className="input"
+                        value={edu.endDate}
+                        placeholder="2026"
+                        onChange={(e) => updateListItem('education', idx, { endDate: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="field">
+                    <div className="row between wrap gap-8">
+                      <span className="field-label">
+                        Highlights & Coursework <span className="portiai-opt-badge">Optional</span>
+                      </span>
+                      {onFocusAlexaField && (
+                        <button
+                          type="button"
+                          className="chip chip-accent"
+                          style={{ cursor: 'pointer', fontSize: 11.5 }}
+                          onClick={() =>
+                            onFocusAlexaField({
+                              section: 'education',
+                              field: 'education.achievements',
+                              fieldLabel: `Academic Highlights (${edu.degree || 'Education'})`,
+                              currentValue: edu.achievements,
+                              onInsert: (val) => updateListItem('education', idx, { achievements: val }),
+                            })
+                          }
+                        >
+                          <Sparkles size={12} /> Ask Alexa
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      className="textarea"
+                      rows={2}
+                      value={edu.achievements}
+                      placeholder="Relevant coursework, societies, scholarships, or academic awards..."
+                      onChange={(e) => updateListItem('education', idx, { achievements: e.target.value })}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {/* Collapsible Certifications & Awards Card */}
+        <div className="portiai-form-group-card">
+          <div className="row between wrap gap-8">
+            <div
+              style={{ cursor: 'pointer' }}
+              onClick={() => setCertsExpanded((v) => !v)}
+            >
+              <div className="portiai-form-group-title" style={{ marginBottom: 2 }}>
+                Certifications & Achievements ({draft.achievements.length})
+              </div>
+              <span className="muted small">
+                Optional hackathon wins, cloud certifications, or publications.
+              </span>
+            </div>
+            <div className="row gap-6">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  addListItem('achievements', emptyAchievement);
+                  setCertsExpanded(true);
+                }}
+              >
+                <Plus size={14} /> Add Certification
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setCertsExpanded((v) => !v)}
+              >
+                {certsExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </Button>
+            </div>
+          </div>
+
+          {certsExpanded && draft.achievements.length > 0 && (
+            <div className="stack-sm" style={{ marginTop: 12 }}>
+              {draft.achievements.map((item, idx) => (
+                <div key={idx} className="panel" style={{ padding: 14 }}>
+                  <div className="row between" style={{ marginBottom: 8 }}>
+                    <strong className="small">{item.title || `Certification #${idx + 1}`}</strong>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeListItem('achievements', idx)}
+                    >
+                      <Trash2 size={13} />
+                    </Button>
+                  </div>
+                  <div className="grid-2">
+                    <input
+                      className="input"
+                      placeholder="Certification or Award Title"
+                      value={item.title}
+                      onChange={(e) => updateListItem('achievements', idx, { title: e.target.value })}
+                    />
+                    <input
+                      className="input"
+                      placeholder="Issuer (e.g. AWS, Coursera)"
+                      value={item.issuer}
+                      onChange={(e) => updateListItem('achievements', idx, { issuer: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid-2" style={{ marginTop: 8 }}>
+                    <input
+                      className="input"
+                      placeholder="Date (e.g. 2025)"
+                      value={item.date}
+                      onChange={(e) => updateListItem('achievements', idx, { date: e.target.value })}
+                    />
+                    <input
+                      className="input"
+                      placeholder="Short note (optional)"
+                      value={item.description}
+                      onChange={(e) => updateListItem('achievements', idx, { description: e.target.value })}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  /* 6. APPEARANCE */
+  if (section === 'design') {
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Appearance</h2>
+            <p className="muted small">
+              Switch portfolio templates, customize your brand accent colour, and adjust typography & spacing.
+            </p>
+          </div>
+          <Link to="/dashboard/templates" className="btn btn-secondary btn-sm">
+            Template Gallery
+          </Link>
+        </div>
+
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Template Design</div>
+          <TemplatePicker
+            value={draft.templateId}
+            onChange={(nextId) => update('templateId', nextId)}
+          />
+        </div>
+
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Brand Accent & Typography</div>
+
+          <div className="field">
+            <span className="field-label">Accent Colour</span>
+            <div className="row wrap gap-8">
+              {ACCENT_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  aria-label={`Accent ${hex}`}
+                  className={`swatch ${draft.theme.accent === hex ? 'active' : ''}`}
+                  style={{ background: hex }}
+                  onClick={() => update(['theme', 'accent'], hex)}
+                />
+              ))}
+              <input
+                type="color"
+                aria-label="Custom accent colour"
+                value={draft.theme.accent}
+                onChange={(e) => update(['theme', 'accent'], e.target.value)}
+                className="color-input"
+              />
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <label className="field">
+              <span className="field-label">Typography Pairing</span>
+              <select
+                className="select"
+                value={draft.theme.font}
+                onChange={(e) => update(['theme', 'font'], e.target.value)}
+              >
+                <option value="sans">Sans-serif (Modern & Clean)</option>
+                <option value="serif">Editorial Serif</option>
+                <option value="mono">Developer Monospace</option>
+              </select>
+            </label>
+            <label className="field">
+              <span className="field-label">Layout Density</span>
+              <select
+                className="select"
+                value={draft.theme.density}
+                onChange={(e) => update(['theme', 'density'], e.target.value)}
+              >
+                <option value="compact">Compact</option>
+                <option value="comfortable">Comfortable</option>
+                <option value="spacious">Spacious</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* 7. SECTION ORDER */
+  if (section === 'sections') {
+    const ordered = [...draft.visibleSections].sort((a, b) => a.order - b.order);
+    const setOrdered = (list) =>
+      update(
+        'visibleSections',
+        list.map((item, idx) => ({ ...item, order: idx }))
+      );
+
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Section Order & Visibility</h2>
+            <p className="muted small">
+              Control which sections appear on your live portfolio and arrange their reading order.
+            </p>
+          </div>
+        </div>
+
+        <div className="portiai-form-group-card">
+          <div className="stack-xs">
+            {ordered.map((sec, idx) => (
+              <div key={sec.id} className="section-order-row">
+                <label className="row gap-8" style={{ cursor: 'pointer', flex: 1 }}>
+                  <input
+                    type="checkbox"
+                    checked={sec.visible}
+                    onChange={(e) => {
+                      const next = ordered.map((s, i) =>
+                        i === idx ? { ...s, visible: e.target.checked } : s
+                      );
+                      setOrdered(next);
+                    }}
+                  />
+                  <strong>{sec.label}</strong>
+                  {!sec.visible && <span className="faint small">(Hidden on public page)</span>}
+                </label>
+                <div className="row gap-4">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={idx === 0}
+                    aria-label={`Move ${sec.label} up`}
+                    onClick={() => {
+                      const next = [...ordered];
+                      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                      setOrdered(next);
+                    }}
+                  >
+                    <ArrowUp size={14} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={idx === ordered.length - 1}
+                    aria-label={`Move ${sec.label} down`}
+                    onClick={() => {
+                      const next = [...ordered];
+                      [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                      setOrdered(next);
+                    }}
+                  >
+                    <ArrowDown size={14} />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
-          <AddButton
-            onClick={() =>
-              setDraft({ ...draft, profile: { ...draft.profile, links: [...links, { label: '', url: '' }].slice(0, 8) } })
-            }
-          >
-            Add link
-          </AddButton>
         </div>
-      </fieldset>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------ Skills ------------------------------------------------------------ */
-export function SkillsSection({ draft, setDraft }) {
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('technical');
-
-  const add = () => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    if (draft.skills.some((skill) => skill.name.toLowerCase() === trimmed.toLowerCase())) {
-      setName('');
-      return;
-    }
-    setDraft({ ...draft, skills: [...draft.skills, { name: trimmed, category }] });
-    setName('');
-  };
-
-  const applySuggested = ({ technical, soft }) => {
-    const existing = new Set(draft.skills.map((skill) => skill.name.toLowerCase()));
-    const next = [...draft.skills];
-    technical.forEach((item) => {
-      if (!existing.has(item.toLowerCase())) {
-        existing.add(item.toLowerCase());
-        next.push({ name: item, category: 'technical' });
-      }
-    });
-    soft.forEach((item) => {
-      if (!existing.has(item.toLowerCase())) {
-        existing.add(item.toLowerCase());
-        next.push({ name: item, category: 'soft' });
-      }
-    });
-    setDraft({ ...draft, skills: next.slice(0, 60) });
-  };
-
-  const technicalCount = draft.skills.filter((skill) => skill.category !== 'soft').length;
-  const softCount = draft.skills.length - technicalCount;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <Field label="Add a skill" htmlFor="skillName" className="flex-1">
-          <TextInput
-            id="skillName"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                add();
-              }
-            }}
-            placeholder="React, SQL, technical writing…"
-            maxLength={80}
-          />
-        </Field>
-        <Field label="Category" htmlFor="skillCategory" className="sm:w-44">
-          <Select id="skillCategory" value={category} onChange={(event) => setCategory(event.target.value)}>
-            <option value="technical">Technical</option>
-            <option value="soft">Soft skill</option>
-          </Select>
-        </Field>
-        <Button onClick={add} className="sm:mb-0">
-          <Plus size={14} aria-hidden="true" /> Add
-        </Button>
       </div>
+    );
+  }
 
-      <p className="text-xs text-muted">
-        {technicalCount} technical · {softCount} soft · {draft.skills.length} total
-      </p>
+  /* 8. BLOG */
+  if (section === 'blog') {
+    const blog = draft.blog || { enabled: false, title: '', intro: '' };
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Blog & Articles</h2>
+            <p className="muted small">
+              Attach a public technical blog with rich image galleries to your portfolio (`/p/:slug/blog`).
+            </p>
+          </div>
+          <Link to="/dashboard/blog" className="btn btn-primary btn-sm">
+            Open Blog Studio <ExternalLink size={13} />
+          </Link>
+        </div>
 
-      {draft.skills.length ? (
-        <ul className="space-y-1.5">
-          {draft.skills.map((skill, index) => (
-            <li key={`${skill.name}-${index}`} className="flex items-center gap-2 rounded border border-line bg-surface px-2.5 py-1.5">
+        <div className="portiai-form-group-card">
+          <label className="section-order-row" style={{ cursor: 'pointer' }}>
+            <span className="row gap-8">
               <input
-                value={skill.name}
-                onChange={(event) =>
-                  setDraft({ ...draft, skills: updateListItem(draft.skills, index, { name: event.target.value }) })
-                }
-                aria-label={`Skill ${index + 1} name`}
-                maxLength={80}
-                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-ink focus:outline-none"
+                type="checkbox"
+                checked={Boolean(blog.enabled)}
+                onChange={(e) => update(['blog', 'enabled'], e.target.checked)}
               />
-              <div className="flex items-center gap-1">
-                {['technical', 'soft'].map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setDraft({ ...draft, skills: updateListItem(draft.skills, index, { category: option }) })}
-                    aria-pressed={skill.category === option}
-                    className={`rounded-sm border px-1.5 py-0.5 text-2xs ${
-                      skill.category === option
-                        ? 'border-accent bg-accent-soft text-accent-hover'
-                        : 'border-lineStrong bg-surface text-muted hover:bg-canvasAlt'
-                    }`}
-                  >
-                    {option === 'technical' ? 'Technical' : 'Soft'}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setDraft({ ...draft, skills: moveListItem(draft.skills, index, -1) })}
-                  disabled={index === 0}
-                  className="rounded p-1 text-muted hover:bg-canvasAlt disabled:opacity-30"
-                  aria-label={`Move ${skill.name} up`}
-                >
-                  <ArrowUp size={12} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDraft({ ...draft, skills: moveListItem(draft.skills, index, 1) })}
-                  disabled={index === draft.skills.length - 1}
-                  className="rounded p-1 text-muted hover:bg-canvasAlt disabled:opacity-30"
-                  aria-label={`Move ${skill.name} down`}
-                >
-                  <ArrowDown size={12} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDraft({ ...draft, skills: draft.skills.filter((_, i) => i !== index) })}
-                  className="rounded p-1 text-danger hover:bg-dangerSoft"
-                  aria-label={`Remove ${skill.name}`}
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded border border-dashed border-lineStrong px-3 py-4 text-center text-sm text-muted">
-          No skills added yet. Five or six technical skills and one or two transferable skills is a good start.
-        </p>
-      )}
+              <span>
+                <strong>Enable Public Blog on This Portfolio</strong>
+                <span className="muted small" style={{ display: 'block' }}>
+                  Adds a Blog link to your portfolio navigation and publishes posts written in Blog Studio.
+                </span>
+              </span>
+            </span>
+          </label>
 
-      <AiAssist
-        kind="skills"
-        applyShape="skills"
-        label="Suggest skills from my content"
-        applyLabel="Add these skills"
-        buildInput={() => aiFacts(draft)}
-        onApply={applySuggested}
-      />
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------ Education ------------------------------------------------------------ */
-export function EducationSection({ draft, setDraft }) {
-  const items = draft.education;
-  const update = (index, patch) => setDraft({ ...draft, education: updateListItem(items, index, patch) });
-
-  return (
-    <div className="space-y-3">
-      {items.length === 0 ? (
-        <p className="rounded border border-dashed border-lineStrong px-3 py-4 text-center text-sm text-muted">
-          Add your current course. Dates can be approximate, e.g. “2023” and “2026 (expected)”.
-        </p>
-      ) : null}
-
-      {items.map((item, index) => (
-        <ItemCard
-          key={index}
-          title="Education"
-          index={index}
-          total={items.length}
-          onMove={(i, direction) => setDraft({ ...draft, education: moveListItem(items, i, direction) })}
-          onRemove={(i) => setDraft({ ...draft, education: items.filter((_, itemIndex) => itemIndex !== i) })}
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Institution" htmlFor={`edu-institution-${index}`}>
-              <TextInput
-                id={`edu-institution-${index}`}
-                value={item.institution}
-                onChange={(event) => update(index, { institution: event.target.value })}
-                placeholder="M.D. University"
-                maxLength={160}
-              />
-            </Field>
-            <Field label="Degree" htmlFor={`edu-degree-${index}`}>
-              <TextInput
-                id={`edu-degree-${index}`}
-                value={item.degree}
-                onChange={(event) => update(index, { degree: event.target.value })}
-                placeholder="Bachelor of Computer Applications"
-                maxLength={160}
-              />
-            </Field>
-            <Field label="Field of study" htmlFor={`edu-field-${index}`}>
-              <TextInput
-                id={`edu-field-${index}`}
-                value={item.field}
-                onChange={(event) => update(index, { field: event.target.value })}
-                placeholder="Computer Applications"
-                maxLength={160}
-              />
-            </Field>
-            <Field label="Grade / result" htmlFor={`edu-grade-${index}`}>
-              <TextInput
-                id={`edu-grade-${index}`}
-                value={item.grade}
-                onChange={(event) => update(index, { grade: event.target.value })}
-                placeholder="78% or 8.1 CGPA"
-                maxLength={60}
-              />
-            </Field>
-            <Field label="Start date" htmlFor={`edu-start-${index}`}>
-              <TextInput
-                id={`edu-start-${index}`}
-                value={item.startDate}
-                onChange={(event) => update(index, { startDate: event.target.value })}
-                placeholder="2023"
-                maxLength={40}
-              />
-            </Field>
-            <Field label="End date" htmlFor={`edu-end-${index}`}>
-              <TextInput
-                id={`edu-end-${index}`}
-                value={item.endDate}
-                onChange={(event) => update(index, { endDate: event.target.value })}
-                placeholder="2026 (expected)"
-                maxLength={40}
-              />
-            </Field>
-          </div>
-          <Field label="Achievements at this institution" htmlFor={`edu-achievements-${index}`}>
-            <TextArea
-              id={`edu-achievements-${index}`}
-              value={item.achievements}
-              onChange={(event) => update(index, { achievements: event.target.value })}
-              rows={2}
-              maxLength={1200}
-              placeholder="Coordinated the web team for the annual technical fest."
-            />
-          </Field>
-        </ItemCard>
-      ))}
-
-      <AddButton onClick={() => setDraft({ ...draft, education: [...items, emptyEducation()] })}>Add education</AddButton>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------ Projects ------------------------------------------------------------ */
-export function ProjectsSection({ draft, setDraft }) {
-  const items = draft.projects;
-  const update = (index, patch) => setDraft({ ...draft, projects: updateListItem(items, index, patch) });
-
-  return (
-    <div className="space-y-3">
-      {items.length === 0 ? (
-        <p className="rounded border border-dashed border-lineStrong px-3 py-4 text-center text-sm text-muted">
-          Projects are the strongest part of a student portfolio. Two or three with clear descriptions beat six vague ones.
-        </p>
-      ) : null}
-
-      {items.map((item, index) => (
-        <ItemCard
-          key={index}
-          title="Project"
-          index={index}
-          total={items.length}
-          onMove={(i, direction) => setDraft({ ...draft, projects: moveListItem(items, i, direction) })}
-          onRemove={(i) => setDraft({ ...draft, projects: items.filter((_, itemIndex) => itemIndex !== i) })}
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Project name" htmlFor={`project-name-${index}`}>
-              <TextInput
-                id={`project-name-${index}`}
-                value={item.name}
-                onChange={(event) => update(index, { name: event.target.value })}
-                placeholder="Campus Event Portal"
-                maxLength={160}
-              />
-            </Field>
-            <Field label="Technologies (comma separated)" htmlFor={`project-tech-${index}`}>
-              <TextInput
-                id={`project-tech-${index}`}
-                value={item.technologies.join(', ')}
-                onChange={(event) => update(index, { technologies: parseTechnologyList(event.target.value) })}
-                placeholder="React, Node.js, MongoDB"
-              />
-            </Field>
-          </div>
-
-          <Field label="Description" htmlFor={`project-description-${index}`} hint="What it does, how you built it, what works today.">
-            <TextArea
-              id={`project-description-${index}`}
-              value={item.description}
-              onChange={(event) => update(index, { description: event.target.value })}
-              rows={4}
-              maxLength={2500}
-              placeholder="A registration platform for college events. Coordinators publish a form, students register with their roll number, and the dashboard exports attendance-ready CSV files."
-            />
-          </Field>
-          <AiAssist
-            kind="project"
-            label="Improve description with AI"
-            applyLabel="Use this description"
-            buildInput={() => ({
-              text: item.description,
-              title: item.name,
-              projects: [{ name: item.name, technologies: item.technologies, description: item.description }],
-              skills: draft.skills.map((skill) => skill.name),
-            })}
-            onApply={(text) => update(index, { description: text })}
-          />
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Live project URL" htmlFor={`project-url-${index}`}>
-              <TextInput
-                id={`project-url-${index}`}
-                value={item.projectUrl}
-                onChange={(event) => update(index, { projectUrl: event.target.value })}
-                placeholder="https://example.com/project"
-              />
-            </Field>
-            <Field label="GitHub URL" htmlFor={`project-github-${index}`}>
-              <TextInput
-                id={`project-github-${index}`}
-                value={item.githubUrl}
-                onChange={(event) => update(index, { githubUrl: event.target.value })}
-                placeholder="https://github.com/username/project"
-              />
-            </Field>
-          </div>
-
-          <Field label="Key contributions" htmlFor={`project-contributions-${index}`}>
-            <TextArea
-              id={`project-contributions-${index}`}
-              value={item.contributions}
-              onChange={(event) => update(index, { contributions: event.target.value })}
-              rows={2}
-              maxLength={1500}
-              placeholder="Built the REST API, role-based access for coordinators and the CSV export."
-            />
-          </Field>
-        </ItemCard>
-      ))}
-
-      <AddButton onClick={() => setDraft({ ...draft, projects: [...items, emptyProject()].slice(0, 20) })}>
-        Add project
-      </AddButton>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------ Experience ------------------------------------------------------------ */
-export function ExperienceSection({ draft, setDraft }) {
-  const items = draft.experience;
-  const achievements = draft.achievements;
-
-  const update = (index, patch) => setDraft({ ...draft, experience: updateListItem(items, index, patch) });
-  const updateAchievement = (index, patch) =>
-    setDraft({ ...draft, achievements: updateListItem(achievements, index, patch) });
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <h3 className="text-sm font-semibold text-ink">Experience & internships</h3>
-        <p className="mt-0.5 text-xs text-muted">Part-time work, freelance and college roles all count.</p>
-        <div className="mt-3 space-y-3">
-          {items.map((item, index) => (
-            <ItemCard
-              key={index}
-              title="Experience"
-              index={index}
-              total={items.length}
-              onMove={(i, direction) => setDraft({ ...draft, experience: moveListItem(items, i, direction) })}
-              onRemove={(i) => setDraft({ ...draft, experience: items.filter((_, itemIndex) => itemIndex !== i) })}
-            >
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Role / internship title" htmlFor={`exp-role-${index}`}>
-                  <TextInput
-                    id={`exp-role-${index}`}
-                    value={item.role}
-                    onChange={(event) => update(index, { role: event.target.value })}
-                    placeholder="Web Development Intern"
-                    maxLength={160}
-                  />
-                </Field>
-                <Field label="Organisation" htmlFor={`exp-org-${index}`}>
-                  <TextInput
-                    id={`exp-org-${index}`}
-                    value={item.organization}
-                    onChange={(event) => update(index, { organization: event.target.value })}
-                    placeholder="Company or department"
-                    maxLength={160}
-                  />
-                </Field>
-                <Field label="Start date" htmlFor={`exp-start-${index}`}>
-                  <TextInput
-                    id={`exp-start-${index}`}
-                    value={item.startDate}
-                    onChange={(event) => update(index, { startDate: event.target.value })}
-                    placeholder="Jun 2025"
-                    maxLength={40}
-                  />
-                </Field>
-                <Field label="End date" htmlFor={`exp-end-${index}`}>
-                  <TextInput
-                    id={`exp-end-${index}`}
-                    value={item.endDate}
-                    onChange={(event) => update(index, { endDate: event.target.value })}
-                    placeholder="Aug 2025 or Present"
-                    maxLength={40}
-                  />
-                </Field>
-              </div>
-              <Field label="Responsibilities" htmlFor={`exp-responsibilities-${index}`}>
-                <TextArea
-                  id={`exp-responsibilities-${index}`}
-                  value={item.responsibilities}
-                  onChange={(event) => update(index, { responsibilities: event.target.value })}
-                  rows={3}
-                  maxLength={2000}
-                  placeholder="Converted three Figma screens into responsive React components."
-                />
-              </Field>
-              <AiAssist
-                kind="improve"
-                label="Improve with AI"
-                applyLabel="Use this text"
-                buildInput={() => ({
-                  kind: 'experience',
-                  text: item.responsibilities,
-                  context: { role: item.role },
-                })}
-                onApply={(text) => update(index, { responsibilities: text })}
-              />
-              <Field label="Achievements in this role" htmlFor={`exp-achievements-${index}`}>
-                <TextArea
-                  id={`exp-achievements-${index}`}
-                  value={item.achievements}
-                  onChange={(event) => update(index, { achievements: event.target.value })}
-                  rows={2}
-                  maxLength={1500}
-                  placeholder="Reduced mobile layout shift on the event signup page by removing fixed heights."
-                />
-              </Field>
-            </ItemCard>
-          ))}
-          <AddButton onClick={() => setDraft({ ...draft, experience: [...items, emptyExperience()].slice(0, 15) })}>
-            Add experience
-          </AddButton>
-        </div>
-      </div>
-
-      <div className="border-t border-line pt-4">
-        <h3 className="text-sm font-semibold text-ink">Achievements & certifications</h3>
-        <p className="mt-0.5 text-xs text-muted">Awards, contests, online courses and certifications.</p>
-        <div className="mt-3 space-y-3">
-          {achievements.map((item, index) => (
-            <ItemCard
-              key={index}
-              title="Achievement"
-              index={index}
-              total={achievements.length}
-              onMove={(i, direction) => setDraft({ ...draft, achievements: moveListItem(achievements, i, direction) })}
-              onRemove={(i) =>
-                setDraft({ ...draft, achievements: achievements.filter((_, itemIndex) => itemIndex !== i) })
-              }
-            >
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="Title" htmlFor={`ach-title-${index}`} className="sm:col-span-1">
-                  <TextInput
-                    id={`ach-title-${index}`}
-                    value={item.title}
-                    onChange={(event) => updateAchievement(index, { title: event.target.value })}
-                    placeholder="Second place, College Web Sprint"
-                    maxLength={200}
-                  />
-                </Field>
-                <Field label="Issuer" htmlFor={`ach-issuer-${index}`}>
-                  <TextInput
-                    id={`ach-issuer-${index}`}
-                    value={item.issuer}
-                    onChange={(event) => updateAchievement(index, { issuer: event.target.value })}
-                    placeholder="Department of Computer Science"
-                    maxLength={160}
-                  />
-                </Field>
-                <Field label="Date" htmlFor={`ach-date-${index}`}>
-                  <TextInput
-                    id={`ach-date-${index}`}
-                    value={item.date}
-                    onChange={(event) => updateAchievement(index, { date: event.target.value })}
-                    placeholder="Mar 2025"
-                    maxLength={40}
-                  />
-                </Field>
-              </div>
-              <Field label="Description" htmlFor={`ach-description-${index}`}>
-                <TextArea
-                  id={`ach-description-${index}`}
-                  value={item.description}
-                  onChange={(event) => updateAchievement(index, { description: event.target.value })}
-                  rows={2}
-                  maxLength={1200}
-                  placeholder="Built a timetable planner with a two-person team in eight hours."
-                />
-              </Field>
-              <AiAssist
-                kind="achievement"
-                label="Improve with AI"
-                applyLabel="Use this text"
-                buildInput={() => ({ text: item.description || item.title, achievements: [item.title] })}
-                onApply={(text) => updateAchievement(index, { description: text })}
-              />
-            </ItemCard>
-          ))}
-          <AddButton
-            onClick={() =>
-              setDraft({ ...draft, achievements: [...achievements, emptyAchievement()].slice(0, 20) })
-            }
-          >
-            Add achievement
-          </AddButton>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------ Design ------------------------------------------------------------ */
-export function DesignSection({ draft, setDraft, showPreview = true }) {
-  const setTheme = (field, value) => setDraft({ ...draft, theme: { ...draft.theme, [field]: value } });
-
-  const handleSelectTemplate = (template) => {
-    const currentAccent = draft.theme?.accent;
-    // Accents come from the catalogue, so we can tell a template default from a
-    // colour the user chose themselves and preserve the latter.
-    const defaultAccents = TEMPLATE_CATALOGUE.map((item) => item.accent);
-    const shouldUpdateAccent = !currentAccent || defaultAccents.includes(currentAccent);
-    const defaults = templateTheme(template.id);
-    setDraft({
-      ...draft,
-      templateId: template.id,
-      theme: {
-        ...draft.theme,
-        accent: shouldUpdateAccent ? template.accent : currentAccent,
-        font: template.tier === 'premium' ? draft.theme?.font : defaults.font,
-      },
-    });
-  };
-
-  const selectedTemplate = getCatalogueTemplate(draft.templateId);
-  const selectedIsOriginal = isLegacyTemplateId(draft.templateId);
-
-  return (
-    <div className="space-y-4">
-      <fieldset>
-        <legend className="label">Template</legend>
-        <p className="mb-2 text-[11.5px] leading-5 text-muted">
-          {TEMPLATE_CATALOGUE.length} designs in the catalogue. Switching keeps every word of your content.
-        </p>
-        <TemplatePicker value={draft.templateId} onSelect={handleSelectTemplate} />
-        {selectedTemplate ? (
-          <p className="mt-2 text-[11.5px] text-muted">
-            Active: <span className="font-medium text-ink">{selectedTemplate.name}</span> — {selectedTemplate.layoutLabel} layout,{' '}
-            {selectedTemplate.styleLabel} style.
-          </p>
-        ) : null}
-      </fieldset>
-
-      <fieldset>
-        <legend className="label">Accent colour</legend>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {ACCENT_SWATCHES.map((swatch) => (
-            <button
-              key={swatch.value}
-              type="button"
-              onClick={() => setTheme('accent', swatch.value)}
-              aria-pressed={draft.theme.accent === swatch.value}
-              aria-label={swatch.label}
-              title={swatch.label}
-              className={`h-7 w-7 rounded-full transition-transform hover:scale-110 shadow-2xs ${
-                draft.theme.accent === swatch.value ? 'ring-2 ring-accent ring-offset-2 scale-105' : 'ring-1 ring-lineStrong'
-              }`}
-              style={{ backgroundColor: swatch.value }}
-            />
-          ))}
-          <label className="ml-1 inline-flex items-center gap-2 text-xs text-muted font-medium">
-            Custom
+          <label className="field" style={{ marginTop: 8 }}>
+            <span className="field-label">
+              Blog Heading <span className="portiai-opt-badge">Optional</span>
+            </span>
             <input
-              type="color"
-              value={draft.theme.accent}
-              onChange={(event) => setTheme('accent', event.target.value)}
-              className="h-7 w-9 cursor-pointer rounded-lg border border-line bg-surface p-0.5 shadow-2xs"
-              aria-label="Custom accent colour"
+              className="input"
+              maxLength={120}
+              value={blog.title}
+              onChange={(e) => update(['blog', 'title'], e.target.value)}
+              placeholder={`${draft.profile.fullName || 'Engineering'} Notes & Case Studies`}
+            />
+          </label>
+
+          <label className="field">
+            <div className="row between wrap gap-8">
+              <span className="field-label">
+                Blog Introduction <span className="portiai-opt-badge">Shown above post index</span>
+              </span>
+              {onFocusAlexaField && (
+                <button
+                  type="button"
+                  className="chip chip-accent"
+                  style={{ cursor: 'pointer', fontSize: 11.5 }}
+                  onClick={() =>
+                    onFocusAlexaField({
+                      section: 'blog',
+                      field: 'blog.intro',
+                      fieldLabel: 'Blog Introduction',
+                      currentValue: blog.intro,
+                      onInsert: (val) => update(['blog', 'intro'], val),
+                    })
+                  }
+                >
+                  <Sparkles size={12} /> Ask Alexa
+                </button>
+              )}
+            </div>
+            <textarea
+              className="textarea"
+              rows={3}
+              maxLength={400}
+              value={blog.intro}
+              onChange={(e) => update(['blog', 'intro'], e.target.value)}
+              placeholder="Deep dives on full-stack architecture, UI craft, and lessons learned shipping real products."
             />
           </label>
         </div>
-      </fieldset>
+      </div>
+    );
+  }
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        {selectedIsOriginal ? (
-          <Field label="Font" htmlFor="theme-font">
-            <Select id="theme-font" value={draft.theme.font} onChange={(event) => setTheme('font', event.target.value)}>
-              {FONTS.map((font) => (
-                <option key={font.id} value={font.id}>
-                  {font.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : (
-          <div className="rounded-lg border border-line bg-canvasAlt p-3">
-            <p className="text-[12px] font-medium text-ink">Typography</p>
-            <p className="mt-1 text-[11.5px] leading-5 text-muted">
-              Premium templates define their own type pairing so the design stays intact. Accent colour, density and
-              section order are still yours to change.
+  /* 11. SETTINGS (Public URL Slug, Publish Readiness & Static Website Export) */
+  if (section === 'settings') {
+    const hasName = Boolean(draft.profile?.fullName?.trim());
+    const hasBioOrSummary = Boolean(
+      draft.profile?.bio?.trim() || draft.profile?.summary?.trim()
+    );
+    const hasBody = Boolean(
+      draft.projects?.length ||
+        draft.skills?.length ||
+        draft.experience?.length ||
+        draft.education?.length
+    );
+
+    const originPreview =
+      typeof window !== 'undefined' ? window.location.origin : 'https://portiai.app';
+    const currentSlug = slugInput || meta?.slug || 'your-name';
+
+    const saveCustomSlug = async () => {
+      if (!onUpdateSlug) return;
+      setSlugBusy(true);
+      setSlugError('');
+      setSlugMessage('');
+      try {
+        const updated = await onUpdateSlug(slugInput);
+        if (updated?.slug) setSlugInput(updated.slug);
+        setSlugMessage(`Public URL updated to /p/${updated?.slug || slugInput}`);
+      } catch (err) {
+        setSlugError(err?.message || 'Could not update URL slug.');
+      } finally {
+        setSlugBusy(false);
+      }
+    };
+
+    return (
+      <div className="stack-md">
+        <div className="portiai-section-heading">
+          <div>
+            <h2 className="h3">Settings</h2>
+            <p className="muted small">
+              Configure your public portfolio URL slug, review publish readiness, share your live link, and download your Portfolio PDF.
             </p>
           </div>
-        )}
-        <Field label="Spacing density" htmlFor="theme-density">
-          <Select
-            id="theme-density"
-            value={draft.theme.density}
-            onChange={(event) => setTheme('density', event.target.value)}
-          >
-            <option value="comfortable">Comfortable</option>
-            <option value="compact">Compact</option>
-          </Select>
-        </Field>
-      </div>
-
-      {showPreview ? (
-        <div className="rounded border border-line">
-          <p className="border-b border-line bg-canvasAlt px-3 py-1.5 text-2xs uppercase tracking-widest text-muted">
-            Template preview
-          </p>
-          <TemplatePreviewFrame designWidth={1000} designHeight={420} label="Selected template preview">
-            <PortfolioRenderer portfolio={draft} />
-          </TemplatePreviewFrame>
         </div>
-      ) : null}
-    </div>
-  );
+
+        {/* Public URL Slug Card */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Public Portfolio URL</div>
+          <label className="field">
+            <span className="field-label">
+              Custom URL Slug <span className="portiai-opt-badge">/p/your-slug</span>
+            </span>
+            <div className="row gap-8">
+              <input
+                className="input"
+                value={slugInput}
+                maxLength={60}
+                onChange={(e) =>
+                  setSlugInput(
+                    e.target.value
+                      .toLowerCase()
+                      .replace(/[^a-z0-9-]+/g, '-')
+                      .replace(/^-+/, '')
+                  )
+                }
+                placeholder="riya-mahra"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={slugBusy || !slugInput.trim()}
+                onClick={saveCustomSlug}
+              >
+                {slugBusy ? 'Saving…' : 'Save URL'}
+              </Button>
+            </div>
+            <span className="field-hint">
+              Shareable link: <strong>{originPreview}/p/{currentSlug}</strong>
+            </span>
+            {slugMessage && (
+              <span className="text-[12px] font-medium text-success">{slugMessage}</span>
+            )}
+            {slugError && (
+              <span className="field-error" role="alert">
+                {slugError}
+              </span>
+            )}
+          </label>
+        </div>
+
+        {/* Publish Readiness Checklist */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Publish Readiness Checklist</div>
+          <div className="stack-xs">
+            {[
+              { ok: hasName, label: 'Full Name entered in Basic Information' },
+              { ok: hasBioOrSummary, label: 'Headline Summary or About Me biography written' },
+              { ok: hasBody, label: 'At least one Skill, Project, Experience, or Education item added' },
+            ].map((item) => (
+              <div key={item.label} className="row gap-8" style={{ alignItems: 'center' }}>
+                <span
+                  className={`badge ${item.ok ? 'badge-success' : ''}`}
+                  style={{ minWidth: 56, textAlign: 'center' }}
+                >
+                  {item.ok ? 'Ready' : 'Needed'}
+                </span>
+                <span className="text-[13px] text-ink">{item.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Publish, Share & Export Portfolio (PDF + Website ZIP) */}
+        <div className="portiai-form-group-card">
+          <div className="portiai-form-group-title">Publish, Share &amp; Export Portfolio</div>
+          <p className="muted small">
+            Publish your portfolio to generate a unique shareable public URL, download a template-styled multi-page Portfolio PDF, or export a complete standalone static Website ZIP (<code className="font-mono text-[11px]">index.html</code>, <code className="font-mono text-[11px]">styles.css</code>, <code className="font-mono text-[11px]">script.js</code> &amp; image assets) ready for any host.
+          </p>
+          <div className="row wrap gap-8" style={{ marginTop: 10 }}>
+            {onExportPdf && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={Boolean(exportBusy)}
+                onClick={onExportPdf}
+              >
+                {exportBusy === 'pdf' ? 'Generating PDF…' : 'Download Portfolio PDF'}
+              </Button>
+            )}
+            {onExportZip && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={Boolean(exportBusy)}
+                onClick={onExportZip}
+              >
+                {exportBusy === 'zip' ? 'Packaging ZIP…' : 'Download Website (ZIP)'}
+              </Button>
+            )}
+            {meta?.published && meta?.slug ? (
+              <>
+                {onCopyLink && (
+                  <Button size="sm" variant="secondary" onClick={onCopyLink}>
+                    {copied ? 'Copied!' : 'Copy Portfolio Link'}
+                  </Button>
+                )}
+                <a
+                  href={`/p/${meta.slug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-secondary btn-sm inline-flex items-center gap-1.5"
+                >
+                  View Published Portfolio
+                </a>
+              </>
+            ) : (
+              onPublish && (
+                <Button size="sm" variant="secondary" disabled={publishing} onClick={onPublish}>
+                  {publishing ? 'Publishing…' : 'Publish Portfolio'}
+                </Button>
+              )
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
 }
 
-/* ------------------------------------------------------------ Sections ------------------------------------------------------------ */
-export function SectionsSection({ draft, setDraft }) {
-  const sections = [...draft.visibleSections].sort((a, b) => a.order - b.order);
-
-  const commit = (next) => {
-    setDraft({
-      ...draft,
-      visibleSections: next.map((section, index) => ({ ...section, order: index })),
-    });
-  };
-
-  const toggle = (id, visible) => commit(sections.map((section) => (section.id === id ? { ...section, visible } : section)));
-  const move = (index, direction) => {
-    const target = index + direction;
-    if (target < 0 || target >= sections.length) return;
-    const next = [...sections];
-    [next[index], next[target]] = [next[target], next[index]];
-    commit(next);
-  };
-
-  return (
-    <div className="space-y-2">
-      <p className="text-xs text-muted">
-        Sections without content are skipped automatically, even when they are switched on.
-      </p>
-      <ul className="divide-y divide-line overflow-hidden rounded border border-line bg-surface">
-        {sections.map((section, index) => {
-          const definition = SECTION_DEFINITIONS.find((item) => item.id === section.id);
-          return (
-            <li key={section.id} className="flex items-center justify-between gap-3 px-3 py-2">
-              <div className="min-w-0">
-                <p className="text-sm text-ink">{definition?.label || section.label || section.id}</p>
-                <p className="text-2xs text-muted">
-                  {section.visible ? 'Visible on the portfolio' : 'Hidden from visitors'}
-                </p>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => move(index, -1)}
-                  disabled={index === 0}
-                  className="rounded p-1 text-muted hover:bg-canvasAlt disabled:opacity-30"
-                  aria-label={`Move ${definition?.label || section.id} up`}
-                >
-                  <ArrowUp size={13} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move(index, 1)}
-                  disabled={index === sections.length - 1}
-                  className="rounded p-1 text-muted hover:bg-canvasAlt disabled:opacity-30"
-                  aria-label={`Move ${definition?.label || section.id} down`}
-                >
-                  <ArrowDown size={13} aria-hidden="true" />
-                </button>
-                <Switch
-                  checked={section.visible}
-                  onChange={(value) => toggle(section.id, value)}
-                  label={`Show ${definition?.label || section.id}`}
-                />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="text-2xs text-faint">Section order and visibility are saved with the portfolio.</p>
-    </div>
-  );
-}
+export default PortfolioForm;

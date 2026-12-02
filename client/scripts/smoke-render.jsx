@@ -31,9 +31,19 @@ import Builder from '../src/pages/Builder.jsx';
 import Editor from '../src/pages/Editor.jsx';
 import Analyzer from '../src/pages/Analyzer.jsx';
 import BlogStudio from '../src/pages/BlogStudio.jsx';
+import ProjectBuilder from '../src/pages/ProjectBuilder.jsx';
+import PublishSuccess from '../src/pages/PublishSuccess.jsx';
 import FeaturesPage from '../src/pages/FeaturesPage.jsx';
 import Privacy from '../src/pages/Privacy.jsx';
 import Terms from '../src/pages/Terms.jsx';
+import AdminDashboard from '../src/pages/admin/AdminDashboard.jsx';
+import AdminUsers from '../src/pages/admin/AdminUsers.jsx';
+import AdminPortfolios from '../src/pages/admin/AdminPortfolios.jsx';
+import AdminSubscriptions from '../src/pages/admin/AdminSubscriptions.jsx';
+import AdminPayments from '../src/pages/admin/AdminPayments.jsx';
+import AdminTemplates from '../src/pages/admin/AdminTemplates.jsx';
+import AdminAiProjects from '../src/pages/admin/AdminAiProjects.jsx';
+import AdminSettings from '../src/pages/admin/AdminSettings.jsx';
 import NotFound from '../src/pages/NotFound.jsx';
 import { TEMPLATE_CATALOGUE } from '../src/data/templateCatalogue.js';
 import { demoPortfolioForTemplate } from '../src/data/premiumDemo.js';
@@ -135,6 +145,7 @@ for (const route of [
   '/templates/showcase-premiere',
   '/templates/developer',
   '/premium',
+  '/pricing',
   '/features',
   '/login',
   '/signup',
@@ -157,11 +168,43 @@ for (const route of [
 }
 
 expectMarkup('route /', [
-  ['A portfolio that looks like the work you do', 1, 'the headline is a single restrained line'],
-  ['gallery-card', 12, 'the gallery starts on the landing page with twelve cards'],
-  ['>Load ', 1, 'Load more works on the landing gallery'],
-  ['tab-link', 'some', 'category tabs replace pills'],
-  ['Browse all ', 1, 'the gallery is one click away'],
+  ['Build Your Professional Portfolio with AI.', 2, 'infinite marquee track duplicates announcement 1'],
+  ['Download Your Professional Portfolio as PDF.', 2, 'infinite marquee track duplicates announcement 7'],
+  ['portiai-marquee-track', 1, 'marquee CSS track is rendered below navbar'],
+  ['standout portfolio.', 1, 'the animated hero headline is rendered'],
+  ['Download Portfolio PDF', 'some', 'prominent PDF download messaging is rendered on homepage'],
+  ['<video', 1, 'video-ready hero element is present'],
+  ['Start Building', 'some', 'primary hero CTA is rendered'],
+  ['Explore Templates', 'some', 'secondary hero CTA is rendered'],
+  ['gallery-card', 6, 'the clean homepage displays strictly 6 featured templates'],
+  ['View All Templates', 'some', 'View All Templates CTA links to the full gallery'],
+  ['How It Works', 'some', 'How It Works section is rendered'],
+  ['Portfolio Examples', 'some', 'Portfolio Examples section is rendered'],
+  ['Ask Alexa', 'some', 'Global Alexa floating assistant trigger is mounted'],
+  ['href="/templates"', 'some', 'the full gallery link is one click away'],
+]);
+
+expectMarkup('route /features', [
+  ['AI Portfolio Builder', 'some', 'category 1 renders'],
+  ['AI Writing Assistant (Alexa)', 'some', 'category 2 renders'],
+  ['AI Project Builder', 'some', 'category 3 renders'],
+  ['Portfolio Analyzer', 'some', 'category 4 renders'],
+  ['Template Gallery', 'some', 'category 5 renders'],
+  ['Project Management', 'some', 'category 6 renders'],
+  ['Blog Studio', 'some', 'category 7 renders'],
+  ['Download Portfolio PDF', 'some', 'category 8 renders'],
+  ['Share &amp; Copy Portfolio Link', 'some', 'category 9 renders'],
+  ['Portfolio Publishing', 'some', 'category 10 renders'],
+  ['Customization and Themes', 'some', 'category 11 renders'],
+  ['Dashboard and Analytics', 'some', 'category 12 renders'],
+  ['Ask Alexa', 'some', 'Global Alexa floating assistant trigger is mounted on /features'],
+]);
+
+expectMarkup('route /pricing', [
+  ['Start free. Unlock 100+ Premium designs', 1, 'pricing page headline renders'],
+  ['₹299', 'some', 'monthly price renders'],
+  ['₹9', 'some', 'introductory offer renders'],
+  ['Razorpay Checkout', 'some', 'Razorpay verification disclosure renders'],
 ]);
 
 expectMarkup('route /templates', [
@@ -194,10 +237,20 @@ const dashboardPages = [
   ['Builder', Builder, '/dashboard/builder'],
   ['Editor', Editor, '/dashboard/portfolio/000000000000000000000000/edit'],
   ['Analyzer', Analyzer, '/dashboard/analyzer'],
+  ['ProjectBuilder', ProjectBuilder, '/dashboard/project-builder'],
+  ['PublishSuccess', PublishSuccess, '/dashboard/publish/000000000000000000000000'],
   ['BlogStudio', BlogStudio, '/dashboard/blog'],
   ['Features', FeaturesPage, '/features'],
   ['Privacy', Privacy, '/privacy'],
   ['Terms', Terms, '/terms'],
+  ['AdminDashboard', AdminDashboard, '/admin'],
+  ['AdminUsers', AdminUsers, '/admin/users'],
+  ['AdminPortfolios', AdminPortfolios, '/admin/portfolios'],
+  ['AdminSubscriptions', AdminSubscriptions, '/admin/subscriptions'],
+  ['AdminPayments', AdminPayments, '/admin/payments'],
+  ['AdminTemplates', AdminTemplates, '/admin/templates'],
+  ['AdminAiProjects', AdminAiProjects, '/admin/ai-projects'],
+  ['AdminSettings', AdminSettings, '/admin/settings'],
   ['NotFound', NotFound, '/nope'],
 ];
 

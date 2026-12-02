@@ -1,5 +1,14 @@
 import mongoose from 'mongoose';
 
+const blogGalleryItemSchema = new mongoose.Schema(
+  {
+    url: { type: String, trim: true, maxlength: 2048, required: true },
+    alt: { type: String, trim: true, maxlength: 200, default: '' },
+    caption: { type: String, trim: true, maxlength: 300, default: '' },
+  },
+  { _id: false }
+);
+
 const blogPostSchema = new mongoose.Schema(
   {
     userId: {
@@ -19,6 +28,7 @@ const blogPostSchema = new mongoose.Schema(
     excerpt: { type: String, trim: true, maxlength: 320, default: '' },
     content: { type: String, trim: true, maxlength: 20000, default: '' },
     coverUrl: { type: String, trim: true, maxlength: 2048, default: '' },
+    gallery: { type: [blogGalleryItemSchema], default: [] },
     tags: { type: [String], default: [] },
     published: { type: Boolean, default: false },
     publishedAt: { type: Date, default: null },
@@ -41,6 +51,7 @@ blogPostSchema.methods.toOwnerJSON = function toOwnerJSON() {
     excerpt: obj.excerpt,
     content: obj.content,
     coverUrl: obj.coverUrl,
+    gallery: Array.isArray(obj.gallery) ? obj.gallery : [],
     tags: obj.tags || [],
     published: obj.published,
     publishedAt: obj.publishedAt,
@@ -58,6 +69,7 @@ blogPostSchema.methods.toPublicJSON = function toPublicJSON() {
     excerpt: obj.excerpt,
     content: obj.content,
     coverUrl: obj.coverUrl,
+    gallery: obj.gallery || [],
     tags: obj.tags,
     publishedAt: obj.publishedAt || obj.createdAt,
   };

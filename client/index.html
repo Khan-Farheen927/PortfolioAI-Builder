@@ -7,7 +7,7 @@
       name="description"
       content="PortiAI is a portfolio platform for developers, designers, students and freelancers: 100+ premium portfolio templates, a live editor, an AI writing assistant and a public link you control."
     />
-    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="theme-color" content="#08090f" />
     <meta property="og:title" content="PortiAI — premium portfolio templates you can build on" />
     <meta
       property="og:description"
@@ -36,8 +36,8 @@
           document.documentElement.classList.toggle('dark', isDark);
           document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
           var meta = document.querySelector('meta[name="theme-color"]');
-          var colors = { light: '#ffffff', dark: '#0a0a0a' };
-          if (meta) meta.setAttribute('content', colors[theme] || '#0a0a0a');
+          var colors = { light: '#f7f5f2', dark: '#08090f' };
+          if (meta) meta.setAttribute('content', colors[theme] || '#08090f');
         } catch (error) {
           /* ignore: the default dark palette applies */
         }

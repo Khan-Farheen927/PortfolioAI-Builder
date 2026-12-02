@@ -22,12 +22,15 @@ export const analyzeRequestSchema = z
     portfolioId: z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid portfolio id').optional(),
     force: z.boolean().optional(),
     useAi: z.boolean().optional(),
+    advanced: z.boolean().optional(),
   })
   .default({});
 
 export const generateRequestSchema = z.object({
   kind: z.enum(['bio', 'summary', 'project', 'achievement', 'skills', 'section']),
   portfolioId: z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid portfolio id').optional(),
+  mode: z.enum(['basic', 'advanced']).optional(),
+  tone: z.enum(['professional', 'concise', 'friendly', 'executive', 'storytelling']).optional(),
   input: z
     .object({
       fullName: z.string().max(120).optional(),
@@ -48,7 +51,7 @@ export const generateRequestSchema = z.object({
         .optional(),
       achievements: z.array(z.string().max(300)).max(15).optional(),
       notes: z.string().max(600).optional(),
-      tone: z.enum(['professional', 'concise', 'friendly']).optional(),
+      tone: z.enum(['professional', 'concise', 'friendly', 'executive', 'storytelling']).optional(),
       sectionName: z.string().max(60).optional(),
       text: z.string().max(2500).optional(),
     })
@@ -58,11 +61,12 @@ export const generateRequestSchema = z.object({
 export const improveRequestSchema = z.object({
   kind: z.enum(['project', 'achievement', 'bio', 'summary', 'experience', 'blog']),
   text: z.string().trim().min(1, 'Nothing to improve yet.').max(2500),
+  mode: z.enum(['basic', 'advanced']).optional(),
   context: z
     .object({
       role: z.string().max(160).optional(),
       technologies: z.array(z.string().max(60)).max(20).optional(),
-      tone: z.enum(['professional', 'concise', 'friendly']).optional(),
+      tone: z.enum(['professional', 'concise', 'friendly', 'executive', 'storytelling']).optional(),
     })
     .default({}),
 });
@@ -124,15 +128,58 @@ export const normalizePortfolioBody = (body = {}) => {
   if (Array.isArray(body.projects)) {
     out.projects = body.projects
       .slice(0, 20)
-      .map((item) => ({
-        name: sanitizeText(item?.name, 160),
-        description: sanitizeText(item?.description, 2500),
-        technologies: sanitizeStringArray(item?.technologies, { maxItems: 20, maxLength: 60 }),
-        projectUrl: sanitizeUrl(item?.projectUrl),
-        githubUrl: sanitizeUrl(item?.githubUrl),
-        contributions: sanitizeText(item?.contributions, 1500),
-      }))
-      .filter((item) => item.name || item.description);
+      .map((item) => {
+        const rawGallery = Array.isArray(item?.gallery)
+          ? item.gallery
+              .slice(0, 12)
+              .map((g) => ({
+                url: sanitizeUrl(typeof g === 'string' ? g : g?.url),
+                alt: sanitizeText(g?.alt, 200),
+                caption: sanitizeText(g?.caption, 300),
+              }))
+              .filter((g) => g.url)
+          : [];
+
+        const rawScreenshots = Array.isArray(item?.screenshots)
+          ? item.screenshots.slice(0, 12).map((s) => sanitizeUrl(s)).filter(Boolean)
+          : [];
+
+        const gallery =
+          rawGallery.length > 0
+            ? rawGallery
+            : rawScreenshots.map((url) => ({ url, alt: '', caption: '' }));
+
+        let coverUrl = sanitizeUrl(item?.coverUrl);
+        if (!coverUrl && gallery.length > 0) coverUrl = gallery[0].url;
+        if (!coverUrl && rawScreenshots.length > 0) coverUrl = rawScreenshots[0];
+
+        const screenshotUrls = [];
+        if (coverUrl) screenshotUrls.push(coverUrl);
+        for (const g of gallery) {
+          if (g.url && !screenshotUrls.includes(g.url)) screenshotUrls.push(g.url);
+        }
+        for (const s of rawScreenshots) {
+          if (s && !screenshotUrls.includes(s)) screenshotUrls.push(s);
+        }
+
+        return {
+          name: sanitizeText(item?.name, 160),
+          category: sanitizeText(item?.category, 100),
+          shortDescription: sanitizeText(item?.shortDescription, 280),
+          description: sanitizeText(item?.description, 2500),
+          technologies: sanitizeStringArray(item?.technologies, { maxItems: 20, maxLength: 60 }),
+          features: sanitizeStringArray(item?.features, { maxItems: 20, maxLength: 220 }),
+          technicalDetails: sanitizeText(item?.technicalDetails, 3000),
+          projectUrl: sanitizeUrl(item?.projectUrl),
+          githubUrl: sanitizeUrl(item?.githubUrl),
+          contributions: sanitizeText(item?.contributions, 1500),
+          coverUrl,
+          screenshots: screenshotUrls.slice(0, 12),
+          gallery: gallery.slice(0, 12),
+          aiGenerated: item?.aiGenerated === true,
+        };
+      })
+      .filter((item) => item.name || item.description || item.shortDescription);
   }
 
   if (Array.isArray(body.experience)) {
@@ -231,6 +278,7 @@ export const hashPortfolioContent = (portfolio) => {
 
 /** Facts accepted by the conversational AI builder. */
 export const builderRequestSchema = z.object({
+  mode: z.enum(['basic', 'advanced']).optional(),
   facts: z
     .object({
       fullName: z.string().max(120).optional(),
@@ -286,7 +334,7 @@ export const builderRequestSchema = z.object({
         .max(10)
         .optional(),
       notes: z.string().max(600).optional(),
-      tone: z.enum(['professional', 'concise', 'friendly']).optional(),
+      tone: z.enum(['professional', 'concise', 'friendly', 'executive', 'storytelling']).optional(),
     })
     .default({}),
 });
@@ -301,4 +349,127 @@ export const scanHtmlSchema = z.object({
   html: z.string().min(40, 'That file did not contain enough HTML to analyse.').max(700000),
   filename: z.string().max(160).optional(),
   categories: z.array(z.enum(['seo', 'accessibility', 'performance', 'responsive', 'code', 'design'])).max(6).optional(),
+});
+
+export const selectTemplateSchema = z.object({
+  templateId: z.string().trim().min(1, 'A template id is required.'),
+  applyTemplateTheme: z.boolean().optional().default(false),
+});
+
+export const updateSlugSchema = z.object({
+  slug: z.string().trim().min(2, 'Slug must be at least 2 characters.').max(60),
+});
+
+/** Alexa — PortiAI Global Personal AI Assistant & Copilot input. */
+export const copilotRequestSchema = z.object({
+  message: z.string().trim().min(1, 'Enter a message or prompt for Alexa.').max(2500),
+  mode: z.enum(['context', 'general']).optional().default('context'),
+  page: z.string().trim().max(60).optional().default('editor'),
+  action: z
+    .enum([
+      'chat',
+      'rewrite',
+      'professional',
+      'shorter',
+      'expand',
+      'regenerate',
+      'grammar',
+      'translate',
+      'explain',
+      'suggest',
+    ])
+    .optional()
+    .default('chat'),
+  portfolioId: z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid portfolio id').optional(),
+  section: z
+    .enum([
+      'profile',
+      'about',
+      'skills',
+      'projects',
+      'experience',
+      'education',
+      'blog',
+      'social',
+      'design',
+      'sections',
+      'settings',
+    ])
+    .optional()
+    .default('profile'),
+  field: z.string().trim().max(80).optional().default(''),
+  fieldLabel: z.string().trim().max(120).optional().default(''),
+  currentValue: z.string().max(3000).optional().default(''),
+  previousDraft: z.string().max(3000).optional().default(''),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(2500),
+      })
+    )
+    .max(12)
+    .optional()
+    .default([]),
+  pageContext: z
+    .object({
+      templateId: z.string().max(80).optional(),
+      templateName: z.string().max(120).optional(),
+      templateCategory: z.string().max(80).optional(),
+      portfolioCount: z.number().int().min(0).max(500).optional(),
+      publishedCount: z.number().int().min(0).max(500).optional(),
+      draftCount: z.number().int().min(0).max(500).optional(),
+      currentPublished: z.boolean().optional(),
+      publicUrl: z.string().max(300).optional(),
+      analyzerScore: z.number().min(0).max(100).nullable().optional(),
+      analyzerFindings: z.array(z.string().max(240)).max(10).optional(),
+      projectTitle: z.string().max(160).optional(),
+      blogTitle: z.string().max(160).optional(),
+    })
+    .optional()
+    .default({}),
+  context: z
+    .object({
+      fullName: z.string().max(120).optional(),
+      title: z.string().max(160).optional(),
+      location: z.string().max(120).optional(),
+      summary: z.string().max(1200).optional(),
+      bio: z.string().max(2000).optional(),
+      templateId: z.string().max(80).optional(),
+      skills: z.array(z.string().max(80)).max(40).optional(),
+      projects: z
+        .array(
+          z.object({
+            name: z.string().max(160).optional(),
+            shortDescription: z.string().max(280).optional(),
+            description: z.string().max(1500).optional(),
+            technologies: z.array(z.string().max(60)).max(20).optional(),
+          })
+        )
+        .max(8)
+        .optional(),
+      experience: z
+        .array(
+          z.object({
+            role: z.string().max(160).optional(),
+            organization: z.string().max(160).optional(),
+            responsibilities: z.string().max(1200).optional(),
+          })
+        )
+        .max(6)
+        .optional(),
+      education: z
+        .array(
+          z.object({
+            institution: z.string().max(160).optional(),
+            degree: z.string().max(160).optional(),
+            field: z.string().max(160).optional(),
+          })
+        )
+        .max(6)
+        .optional(),
+      blogTitle: z.string().max(160).optional(),
+    })
+    .optional()
+    .default({}),
 });

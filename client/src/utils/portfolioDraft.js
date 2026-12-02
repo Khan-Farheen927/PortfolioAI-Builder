@@ -32,10 +32,60 @@ export const emptyDraft = () => ({
   experience: [],
   achievements: [],
   socialLinks: { github: '', linkedin: '', twitter: '', website: '' },
-  theme: { accent: '#2563eb', font: 'sans', density: 'comfortable' },
+  theme: { accent: '#9333ea', font: 'sans', density: 'comfortable' },
   visibleSections: defaultVisibleSections(),
   blog: { enabled: false, title: '', intro: '' },
 });
+
+export const normalizeProjectDraft = (project = {}) => {
+  const rawGallery = Array.isArray(project?.gallery)
+    ? project.gallery
+        .map((item) => ({
+          url: typeof item === 'string' ? item : item?.url || '',
+          alt: typeof item === 'object' ? item?.alt || '' : '',
+          caption: typeof item === 'object' ? item?.caption || '' : '',
+        }))
+        .filter((item) => item.url)
+    : [];
+
+  const rawScreenshots = Array.isArray(project?.screenshots)
+    ? project.screenshots.filter(Boolean)
+    : [];
+
+  const gallery =
+    rawGallery.length > 0
+      ? rawGallery
+      : rawScreenshots.map((url) => ({ url, alt: '', caption: '' }));
+
+  const coverUrl =
+    project?.coverUrl || gallery[0]?.url || rawScreenshots[0] || '';
+
+  const screenshots = [];
+  if (coverUrl) screenshots.push(coverUrl);
+  for (const g of gallery) {
+    if (g.url && !screenshots.includes(g.url)) screenshots.push(g.url);
+  }
+  for (const s of rawScreenshots) {
+    if (s && !screenshots.includes(s)) screenshots.push(s);
+  }
+
+  return {
+    name: project?.name || '',
+    category: project?.category || '',
+    shortDescription: project?.shortDescription || '',
+    description: project?.description || '',
+    technologies: Array.isArray(project?.technologies) ? project.technologies : [],
+    features: Array.isArray(project?.features) ? project.features : [],
+    technicalDetails: project?.technicalDetails || '',
+    projectUrl: project?.projectUrl || '',
+    githubUrl: project?.githubUrl || '',
+    contributions: project?.contributions || '',
+    coverUrl,
+    screenshots,
+    gallery,
+    aiGenerated: Boolean(project?.aiGenerated),
+  };
+};
 
 /** Converts an API portfolio document into the editable draft shape. */
 export const draftFromPortfolio = (portfolio) => {
@@ -49,7 +99,7 @@ export const draftFromPortfolio = (portfolio) => {
     profile: { ...base.profile, ...(portfolio.profile || {}), links: portfolio.profile?.links || [] },
     skills: portfolio.skills || [],
     education: portfolio.education || [],
-    projects: portfolio.projects || [],
+    projects: (portfolio.projects || []).map(normalizeProjectDraft),
     experience: portfolio.experience || [],
     achievements: portfolio.achievements || [],
     socialLinks: { ...base.socialLinks, ...(portfolio.socialLinks || {}) },
@@ -69,7 +119,7 @@ export const draftToPayload = (draft) => ({
   profile: draft.profile,
   skills: draft.skills,
   education: draft.education,
-  projects: draft.projects,
+  projects: (draft.projects || []).map(normalizeProjectDraft),
   experience: draft.experience,
   achievements: draft.achievements,
   socialLinks: draft.socialLinks,
@@ -80,11 +130,19 @@ export const draftToPayload = (draft) => ({
 
 export const emptyProject = () => ({
   name: '',
+  category: '',
+  shortDescription: '',
   description: '',
   technologies: [],
+  features: [],
+  technicalDetails: '',
   projectUrl: '',
   githubUrl: '',
   contributions: '',
+  coverUrl: '',
+  screenshots: [],
+  gallery: [],
+  aiGenerated: false,
 });
 
 export const emptyEducation = () => ({

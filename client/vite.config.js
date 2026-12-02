@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: '0.0.0.0',
-    port: 5173,
+    port: Number(process.env.PORT) || 5173,
     strictPort: true,
     // Preview hosts used by the hosted sandbox must be accepted.
     allowedHosts: true,
@@ -16,6 +16,7 @@ export default defineConfig({
         target: process.env.VITE_PROXY_TARGET || 'http://localhost:5000',
         changeOrigin: false,
         secure: false,
+        xfwd: true,
       },
     },
   },

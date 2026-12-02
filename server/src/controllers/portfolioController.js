@@ -1,12 +1,41 @@
 import { Portfolio } from '../models/Portfolio.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { generateUniqueSlug } from '../utils/slug.js';
+import { generateUniqueSlug, slugify } from '../utils/slug.js';
 import { normalizePortfolioBody } from '../validators/portfolioInput.js';
 import { defaultPortfolioContent, TEMPLATE_DEFAULTS, normalizeTemplateId } from '../utils/portfolioDefaults.js';
-import { assertTemplateAccess } from '../services/subscriptionService.js';
+import {
+  assertPortfolioSlotAccess,
+  assertCustomizationAccess,
+} from '../services/subscriptionService.js';
+import { assertEffectiveTemplateAccess } from '../services/templateConfigService.js';
+import { generatePortfolioPdfBuffer, buildPortfolioPdfFilename } from '../services/pdfService.js';
+import {
+  generatePortfolioWebsiteZip,
+  generatePortfolioSingleHtml,
+} from '../services/websiteExportService.js';
+import { env } from '../config/env.js';
 
 const ID_PATTERN = /^[a-f0-9]{24}$/i;
+const RESERVED_SLUGS = new Set(['api', 'dashboard', 'login', 'register', 'templates', 'p', 'admin', 'features']);
+
+const resolvePublicOrigin = (req) => {
+  const reqOrigin = req.get?.('origin');
+  if (reqOrigin && /^https?:\/\//i.test(reqOrigin)) return reqOrigin.replace(/\/+$/, '');
+  if (env.clientUrls?.[0]) return env.clientUrls[0].replace(/\/+$/, '');
+  return `${req.protocol}://${req.get('host')}`.replace(/\/+$/, '');
+};
+
+const formatOwnerPortfolio = (portfolio, req) => {
+  const json = portfolio.toOwnerJSON();
+  const publicUrlPath = `/p/${json.slug}`;
+  const publicUrl = `${resolvePublicOrigin(req)}${publicUrlPath}`;
+  return {
+    ...json,
+    publicUrlPath,
+    publicUrl: json.published ? publicUrl : publicUrl,
+  };
+};
 
 const slugTaken = async (slug, ignoreId) => {
   const query = { slug };
@@ -48,11 +77,37 @@ export const listPortfolios = asyncHandler(async (req, res) => {
     status: { published: -1, updatedAt: -1 },
   };
 
-  const [portfolios, total, published] = await Promise.all([
+  const [portfolios, allUserPortfolios] = await Promise.all([
     Portfolio.find(query).sort(sortMap[sort] || sortMap.updated).limit(100),
-    Portfolio.countDocuments({ userId: req.user._id }),
-    Portfolio.countDocuments({ userId: req.user._id, published: true }),
+    Portfolio.find({ userId: req.user._id })
+      .select('published viewCount lastViewedAt dailyViews')
+      .lean(),
   ]);
+
+  const total = allUserPortfolios.length;
+  const published = allUserPortfolios.filter((p) => p.published).length;
+  const totalViews = allUserPortfolios.reduce((sum, p) => sum + (Number(p.viewCount) || 0), 0);
+
+  // Build real 14-day view timeline strictly from recorded dailyViews buckets.
+  const dailyMap = new Map();
+  for (const p of allUserPortfolios) {
+    for (const entry of p.dailyViews || []) {
+      if (entry?.date && Number(entry.count) > 0) {
+        dailyMap.set(entry.date, (dailyMap.get(entry.date) || 0) + Number(entry.count));
+      }
+    }
+  }
+
+  const viewsTimeline = [];
+  const now = new Date();
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+    const key = d.toISOString().slice(0, 10);
+    viewsTimeline.push({
+      date: key,
+      views: dailyMap.get(key) || 0,
+    });
+  }
 
   res.json({
     success: true,
@@ -71,27 +126,49 @@ export const listPortfolios = asyncHandler(async (req, res) => {
           publishedAt: json.publishedAt,
           fullName: json.profile?.fullName || '',
           professionalTitle: json.profile?.title || '',
+          photoUrl: json.profile?.photoUrl || '',
+          coverUrl:
+            json.projects?.[0]?.coverUrl ||
+            json.projects?.[0]?.screenshots?.[0] ||
+            '',
           projectCount: json.projects?.length || 0,
+          projects: (json.projects || []).slice(0, 4).map((proj) => ({
+            name: proj.name || '',
+            shortDescription: proj.shortDescription || '',
+            description: proj.description || '',
+            technologies: (proj.technologies || []).slice(0, 5),
+            coverUrl: proj.coverUrl || proj.screenshots?.[0] || '',
+            screenshots: (proj.screenshots || []).slice(0, 2),
+            githubUrl: proj.githubUrl || '',
+            projectUrl: proj.projectUrl || '',
+          })),
+          skillCount: json.skills?.length || 0,
+          viewCount: json.viewCount || 0,
+          lastViewedAt: json.lastViewedAt || null,
           hasAnalysis: Boolean(json.analysis?.score !== undefined),
           analysisScore: json.analysis?.score ?? null,
           analysisSource: json.analysis?.source ?? null,
           accent: json.theme?.accent,
         };
       }),
-      stats: { total, published, drafts: total - published },
+      stats: { total, published, drafts: total - published, totalViews },
+      viewsTimeline,
     },
   });
 });
 
 export const createPortfolio = asyncHandler(async (req, res) => {
+  const existingCount = await Portfolio.countDocuments({ userId: req.user._id });
+  assertPortfolioSlotAccess(req.user, existingCount);
+
   const body = req.body || {};
   const content = defaultPortfolioContent();
 
   if (body.title) content.title = body.title;
 
   const canonicalTemplate = normalizeTemplateId(body.templateId || body.template);
-  // Premium designs are gated server-side, not in the browser.
-  assertTemplateAccess(req.user, canonicalTemplate);
+  // Premium designs and live admin template availability are gated server-side.
+  await assertEffectiveTemplateAccess(req.user, canonicalTemplate);
   if (canonicalTemplate) {
     content.templateId = canonicalTemplate;
     const defaults = TEMPLATE_DEFAULTS[canonicalTemplate];
@@ -120,12 +197,12 @@ export const createPortfolio = asyncHandler(async (req, res) => {
     published: false,
   });
 
-  res.status(201).json({ success: true, data: { portfolio: portfolio.toOwnerJSON() } });
+  res.status(201).json({ success: true, data: { portfolio: formatOwnerPortfolio(portfolio, req) } });
 });
 
 export const getPortfolio = asyncHandler(async (req, res) => {
   const portfolio = await findOwnedPortfolio(req.params.id, req.user._id);
-  res.json({ success: true, data: { portfolio: portfolio.toOwnerJSON() } });
+  res.json({ success: true, data: { portfolio: formatOwnerPortfolio(portfolio, req) } });
 });
 
 export const updatePortfolio = asyncHandler(async (req, res) => {
@@ -134,7 +211,10 @@ export const updatePortfolio = asyncHandler(async (req, res) => {
   // Only content fields are accepted; userId, slug, published and analysis are
   // controlled by dedicated endpoints.
   const updates = normalizePortfolioBody(req.body || {});
-  assertTemplateAccess(req.user, updates.templateId);
+  await assertEffectiveTemplateAccess(req.user, updates.templateId, {
+    existingTemplateId: portfolio.templateId,
+  });
+  assertCustomizationAccess(req.user, updates, portfolio);
   if (Object.keys(updates).length === 0) {
     throw ApiError.badRequest('No portfolio fields were supplied.');
   }
@@ -148,11 +228,80 @@ export const updatePortfolio = asyncHandler(async (req, res) => {
   Object.assign(portfolio, updates);
   await portfolio.save();
 
-  res.json({ success: true, data: { portfolio: portfolio.toOwnerJSON() } });
+  res.json({ success: true, data: { portfolio: formatOwnerPortfolio(portfolio, req) } });
+});
+
+/**
+ * PATCH /api/portfolios/:id/template
+ * Switches ONLY presentation (templateId + optional template theme defaults)
+ * while strictly preserving 100% of user content, photos, projects, and blog settings.
+ */
+export const selectPortfolioTemplate = asyncHandler(async (req, res) => {
+  const portfolio = await findOwnedPortfolio(req.params.id, req.user._id);
+  const canonicalTemplate = normalizeTemplateId(req.body?.templateId);
+  if (!canonicalTemplate) {
+    throw ApiError.badRequest('Select a valid portfolio template.');
+  }
+
+  await assertEffectiveTemplateAccess(req.user, canonicalTemplate, {
+    existingTemplateId: portfolio.templateId,
+  });
+
+  portfolio.templateId = canonicalTemplate;
+  if (req.body?.applyTemplateTheme && TEMPLATE_DEFAULTS[canonicalTemplate]) {
+    portfolio.theme = {
+      ...(portfolio.theme?.toObject ? portfolio.theme.toObject() : portfolio.theme || {}),
+      accent: TEMPLATE_DEFAULTS[canonicalTemplate].accent,
+      font: TEMPLATE_DEFAULTS[canonicalTemplate].font,
+    };
+  }
+
+  await portfolio.save();
+  res.json({
+    success: true,
+    data: {
+      portfolio: formatOwnerPortfolio(portfolio, req),
+    },
+  });
+});
+
+/**
+ * PATCH /api/portfolios/:id/slug
+ * Allows the portfolio owner to customize their public `/p/:slug` URL safely.
+ */
+export const updatePortfolioSlug = asyncHandler(async (req, res) => {
+  const portfolio = await findOwnedPortfolio(req.params.id, req.user._id);
+  const desired = slugify(req.body?.slug || '');
+  if (!desired || desired.length < 2) {
+    throw ApiError.badRequest('Enter a URL-safe slug with at least 2 letters or numbers.');
+  }
+  if (RESERVED_SLUGS.has(desired)) {
+    throw new ApiError(409, 'SLUG_RESERVED', `"${desired}" is reserved by PortiAI. Choose another URL slug.`);
+  }
+  if (await slugTaken(desired, portfolio._id)) {
+    throw new ApiError(409, 'SLUG_TAKEN', `The URL /p/${desired} is already taken. Try adding your role or initials.`);
+  }
+
+  portfolio.slug = desired;
+  await portfolio.save();
+
+  const formatted = formatOwnerPortfolio(portfolio, req);
+  res.json({
+    success: true,
+    data: {
+      portfolio: formatted,
+      publicUrl: formatted.publicUrl,
+      publicUrlPath: formatted.publicUrlPath,
+    },
+  });
 });
 
 export const duplicatePortfolio = asyncHandler(async (req, res) => {
+  const existingCount = await Portfolio.countDocuments({ userId: req.user._id });
+  assertPortfolioSlotAccess(req.user, existingCount);
+
   const source = await findOwnedPortfolio(req.params.id, req.user._id);
+  await assertEffectiveTemplateAccess(req.user, source.templateId);
   const clone = source.toObject({ version: false });
 
   delete clone._id;
@@ -166,7 +315,7 @@ export const duplicatePortfolio = asyncHandler(async (req, res) => {
   clone.slug = await generateUniqueSlug(`${source.slug || source.title}-copy`, (candidate) => slugTaken(candidate));
 
   const created = await Portfolio.create(clone);
-  res.status(201).json({ success: true, data: { portfolio: created.toOwnerJSON() } });
+  res.status(201).json({ success: true, data: { portfolio: formatOwnerPortfolio(created, req) } });
 });
 
 export const setPublishState = asyncHandler(async (req, res) => {
@@ -191,8 +340,9 @@ export const setPublishState = asyncHandler(async (req, res) => {
     }
 
     if (!portfolio.slug) {
-      portfolio.slug = await generateUniqueSlug(portfolio.profile.fullName || portfolio.title, (candidate) =>
-        slugTaken(candidate)
+      portfolio.slug = await generateUniqueSlug(
+        portfolio.profile.fullName || portfolio.title || req.user.name,
+        (candidate) => slugTaken(candidate, portfolio._id)
       );
     }
     portfolio.published = true;
@@ -202,13 +352,56 @@ export const setPublishState = asyncHandler(async (req, res) => {
   }
 
   await portfolio.save();
-  res.json({ success: true, data: { portfolio: portfolio.toOwnerJSON() } });
+  const formatted = formatOwnerPortfolio(portfolio, req);
+  res.json({
+    success: true,
+    data: {
+      portfolio: formatted,
+      publicUrl: formatted.publicUrl,
+      publicUrlPath: formatted.publicUrlPath,
+    },
+  });
 });
 
 export const deletePortfolio = asyncHandler(async (req, res) => {
   const portfolio = await findOwnedPortfolio(req.params.id, req.user._id);
   await Portfolio.deleteOne({ _id: portfolio._id });
   res.json({ success: true, data: { message: 'Portfolio deleted.', id: portfolio._id.toString() } });
+});
+
+export const downloadPortfolioWebsiteZip = asyncHandler(async (req, res) => {
+  const portfolio = await findOwnedPortfolio(req.params.id, req.user._id);
+  const { buffer, filename } = await generatePortfolioWebsiteZip(portfolio);
+
+  res.set('Content-Type', 'application/zip');
+  res.set('Content-Disposition', `attachment; filename="${filename}"`);
+  res.set('Content-Length', String(buffer.length));
+  res.set('Cache-Control', 'no-store');
+  res.send(buffer);
+});
+
+export const downloadPortfolioHtml = asyncHandler(async (req, res) => {
+  const portfolio = await findOwnedPortfolio(req.params.id, req.user._id);
+  const { buffer, filename } = await generatePortfolioSingleHtml(portfolio);
+
+  res.set('Content-Type', 'text/html; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="${filename}"`);
+  res.set('Content-Length', String(buffer.length));
+  res.set('Cache-Control', 'no-store');
+  res.send(buffer);
+});
+
+export const downloadPortfolioPdf = asyncHandler(async (req, res) => {
+  const portfolio = await findOwnedPortfolio(req.params.id, req.user._id);
+  const publicOrigin = env.clientUrls?.[0] || `${req.protocol}://${req.get('host')}`;
+  const pdfBuffer = await generatePortfolioPdfBuffer(portfolio, { publicOrigin });
+  const filename = buildPortfolioPdfFilename(portfolio);
+
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `attachment; filename="${filename}"`);
+  res.set('Content-Length', String(pdfBuffer.length));
+  res.set('Cache-Control', 'no-store');
+  res.send(pdfBuffer);
 });
 
 export const saveAnalysis = async (portfolio, analysis) => {

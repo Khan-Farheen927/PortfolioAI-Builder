@@ -18,7 +18,11 @@ const base = {
   validate: { trustProxy: false },
 };
 
-export const apiLimiter = rateLimit({ ...base, windowMs: 60 * 1000, limit: 300 });
+export const apiLimiter = rateLimit({
+  ...base,
+  windowMs: 60 * 1000,
+  limit: Number(process.env.API_RATE_LIMIT_PER_MIN || 300),
+});
 
 export const authLimiter = rateLimit({
   ...base,

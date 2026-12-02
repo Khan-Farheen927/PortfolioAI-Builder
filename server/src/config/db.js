@@ -1,3 +1,5 @@
+import dns from 'node:dns';
+
 import mongoose from 'mongoose';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -17,21 +19,23 @@ let memoryServer = null;
 async function startLocalMongo() {
   const dbPath = path.resolve(process.cwd(), env.localMongoPath);
   await fs.mkdir(dbPath, { recursive: true });
-  try {
-    const { MongoMemoryServer } = await import('mongodb-memory-server');
-    memoryServer = await MongoMemoryServer.create({
-      instance: { dbPath, storageEngine: 'wiredTiger' },
-    });
-    console.log(`[db] Started local MongoDB instance (data dir: ${dbPath})`);
-    return memoryServer.getUri('portiai');
-  } catch (error) {
-    console.warn(`[db] MongoMemoryServer unavailable (${error.message}); falling back to local MongoDB twin.`);
-    const { createMongodbTwinServer } = await import('@volter/twin-mongodb');
-    const twin = await createMongodbTwinServer({ port: 27017 });
-    memoryServer = twin;
-    console.log(`[db] Started local MongoDB twin instance at ${twin.url}`);
-    return `${twin.url}/portiai`;
+  if (process.env.MONGOMS_RUNTIME_DOWNLOAD !== 'false') {
+    try {
+      const { MongoMemoryServer } = await import('mongodb-memory-server');
+      memoryServer = await MongoMemoryServer.create({
+        instance: { dbPath, storageEngine: 'wiredTiger' },
+      });
+      console.log(`[db] Started local MongoDB instance (data dir: ${dbPath})`);
+      return memoryServer.getUri('portiai');
+    } catch (error) {
+      console.warn(`[db] MongoMemoryServer unavailable (${error.message}); falling back to local MongoDB twin.`);
+    }
   }
+  const { createMongodbTwinServer } = await import('@volter/twin-mongodb');
+  const twin = await createMongodbTwinServer({ port: 27017 });
+  memoryServer = twin;
+  console.log(`[db] Started local MongoDB twin instance at ${twin.url}`);
+  return `${twin.url}/portiai`;
 }
 
 export async function connectDatabase() {
@@ -64,6 +68,10 @@ export async function connectDatabase() {
     console.warn('[db] MongoDB disconnected.');
   });
 
+
+    dns.setServers(['8.8.8.8', '8.8.4.4']);
+  
+
   await mongoose.connect(uri, {
     serverSelectionTimeoutMS: 12000,
     maxPoolSize: 10,
@@ -72,10 +80,18 @@ export async function connectDatabase() {
   const { host, name } = mongoose.connection;
   console.log(`[db] Connected to MongoDB (${name} @ ${host})`);
 
-  // Ensure declared indexes (email uniqueness, slug uniqueness) exist.
+  // Ensure declared indexes (email uniqueness, slug uniqueness, payment idempotency) exist.
   const { User } = await import('../models/User.js');
   const { Portfolio } = await import('../models/Portfolio.js');
-  await Promise.all([User.syncIndexes(), Portfolio.syncIndexes()]);
+  const { Payment, WebhookEvent } = await import('../models/Payment.js');
+  const { GeneratedProject } = await import('../models/GeneratedProject.js');
+  await Promise.all([
+    User.syncIndexes(),
+    Portfolio.syncIndexes(),
+    Payment.syncIndexes(),
+    WebhookEvent.syncIndexes(),
+    GeneratedProject.syncIndexes(),
+  ]);
 
   return mongoose.connection;
 }

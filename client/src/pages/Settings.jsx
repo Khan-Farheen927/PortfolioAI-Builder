@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
   Check,
+  CreditCard,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
   Palette,
   Moon,
+  RefreshCw,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
   User,
@@ -18,10 +21,12 @@ import {
 import { PageHeader } from '../components/ui/Kit.jsx';
 import { Alert, Button, Field, TextInput } from '../components/ui/Primitives.jsx';
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx';
+import PremiumDialog from '../components/templates/PremiumDialog.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { authService } from '../services/authService.js';
+import { subscriptionService } from '../services/subscriptionService.js';
 import { formatDate } from '../utils/format.js';
 
 const PASSWORD_RULES = [
@@ -38,10 +43,59 @@ const NOTIFICATION_ROWS = [
 ];
 
 export default function Settings() {
-  const { user, refresh, logout } = useAuth();
+  const { user, isPremium, subscription, cancelSubscription, refresh, logout } = useAuth();
   const toast = useToast();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+
+  const [payments, setPayments] = useState([]);
+  const [loadingPayments, setLoadingPayments] = useState(true);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [cancelSubOpen, setCancelSubOpen] = useState(false);
+  const [cancellingSub, setCancellingSub] = useState(false);
+  const [refreshingBilling, setRefreshingBilling] = useState(false);
+
+  const loadPayments = useCallback(async () => {
+    setLoadingPayments(true);
+    try {
+      const data = await subscriptionService.payments();
+      setPayments(data?.payments || []);
+    } catch {
+      setPayments([]);
+    } finally {
+      setLoadingPayments(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPayments();
+  }, [loadPayments]);
+
+  const handleRefreshBilling = async () => {
+    setRefreshingBilling(true);
+    try {
+      await Promise.all([refresh(), loadPayments()]);
+      toast.success('Subscription & payment history refreshed.');
+    } catch (err) {
+      toast.error(err.message || 'Could not refresh billing status.');
+    } finally {
+      setRefreshingBilling(false);
+    }
+  };
+
+  const handleCancelSubscription = async () => {
+    setCancellingSub(true);
+    try {
+      await cancelSubscription();
+      await loadPayments();
+      setCancelSubOpen(false);
+      toast.success('Auto-renewal cancelled. Your Premium access remains active until the end of your current period.');
+    } catch (err) {
+      toast.error(err.message || 'Could not cancel subscription.');
+    } finally {
+      setCancellingSub(false);
+    }
+  };
 
   const [profile, setProfile] = useState({ name: '', headline: '' });
   const [savingProfile, setSavingProfile] = useState(false);
@@ -306,6 +360,234 @@ export default function Settings() {
         </div>
       </form>
 
+      {/* Membership, Billing & Payment History */}
+      <section id="billing" className="rounded-lg border border-line bg-surface p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-accent-hover">
+              <CreditCard size={16} aria-hidden="true" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[14px] font-semibold text-ink">Membership &amp; Billing</h2>
+                <span
+                  data-testid="subscription-plan-badge"
+                  className={`badge ${
+                    isPremium
+                      ? 'border-accent-line bg-accent-soft text-accent-hover'
+                      : 'border-line bg-canvasAlt text-inkSoft'
+                  }`}
+                >
+                  <Sparkles size={10} aria-hidden="true" />
+                  {isPremium
+                    ? `Premium · ${
+                        subscription?.subscriptionPlan === 'intro'
+                          ? `Intro Offer (${subscription?.planDisplayAmount || '₹9'} / 10 days)`
+                          : subscription?.subscriptionPlan === 'yearly'
+                            ? `Yearly (${subscription?.planDisplayAmount || '₹2,499'} / year)`
+                            : `Monthly (${subscription?.planDisplayAmount || '₹299'} / month)`
+                      }`
+                    : 'Free Plan'}
+                </span>
+                {(subscription?.isSimulated || subscription?.source === 'dev') ? (
+                  <span
+                    data-testid="subscription-simulated-badge"
+                    className="inline-flex items-center rounded-full border border-warningLine bg-warningSoft px-2.5 py-0.5 text-[11px] font-semibold text-warning"
+                  >
+                    Simulated Payment · No Real Charge
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-0.5 text-xs text-muted">
+                {subscription?.isSimulated ||
+                subscription?.source === 'dev' ||
+                subscription?.billing?.upgradePath === 'development'
+                  ? 'Simulated Demo Payment Mode is active — plan amounts are fetched from the backend pricing configuration and recorded as simulated transactions (no real money charged). Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to enable Razorpay Checkout.'
+                  : 'All payments are processed via Razorpay Checkout and verified server-side with HMAC signatures before activating Premium.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={refreshingBilling}
+              onClick={handleRefreshBilling}
+            >
+              <RefreshCw size={12} aria-hidden="true" />
+              Refresh
+            </Button>
+            {!isPremium ? (
+              <Button type="button" size="sm" onClick={() => setUpgradeOpen(true)}>
+                <Sparkles size={12} aria-hidden="true" />
+                Upgrade to Premium
+              </Button>
+            ) : (
+              <Link to="/pricing" className="btn-secondary btn-sm">
+                Change plan
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="subscription-details-grid">
+          <div className="rounded-lg border border-line bg-canvasAlt p-3">
+            <dt className="text-[11px] text-muted">Plan &amp; amount</dt>
+            <dd className="mt-1 text-sm font-semibold tabular-nums text-ink" data-testid="subscription-plan-amount">
+              {isPremium
+                ? `${subscription?.planDisplayAmount || '₹299'} ${subscription?.planCurrency || 'INR'}`
+                : '₹0 INR'}
+              <span className="ml-1 text-xs font-normal text-muted">
+                {isPremium
+                  ? `(${subscription?.planCadence || (subscription?.subscriptionPlan === 'yearly' ? 'per year' : subscription?.subscriptionPlan === 'intro' ? 'for first 10 days' : 'per month')})`
+                  : '(Free)'}
+              </span>
+            </dd>
+          </div>
+          <div className="rounded-lg border border-line bg-canvasAlt p-3">
+            <dt className="text-[11px] text-muted">Current status</dt>
+            <dd className="mt-1 text-sm font-semibold capitalize text-ink">
+              {subscription?.status || (isPremium ? 'active' : 'free')}
+              {isPremium && (subscription?.isSimulated || subscription?.source === 'dev') ? (
+                <span className="ml-1.5 text-xs font-normal text-warning">(Simulated Demo)</span>
+              ) : null}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-line bg-canvasAlt p-3">
+            <dt className="text-[11px] text-muted">Auto-renewal</dt>
+            <dd className="mt-1 text-sm font-semibold text-ink">
+              {subscription?.autoRenew ? 'Enabled' : 'Off (no recurring charge)'}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-line bg-canvasAlt p-3">
+            <dt className="text-[11px] text-muted">
+              {subscription?.autoRenew ? 'Next billing date' : 'Premium access until'}
+            </dt>
+            <dd className="mt-1 text-sm font-semibold text-ink">
+              {subscription?.premiumUntil ? formatDate(subscription.premiumUntil) : '—'}
+            </dd>
+          </div>
+        </dl>
+
+        {isPremium && subscription?.status !== 'cancelled' ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvasAlt px-3.5 py-2.5 text-xs">
+            <span className="text-muted">
+              Cancelling turns off auto-renewal immediately. Your existing portfolios and AI projects are never deleted.
+            </span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setCancelSubOpen(true)}>
+              Cancel auto-renewal
+            </Button>
+          </div>
+        ) : null}
+
+        {subscription?.status === 'expired' ? (
+          <div className="mt-4 rounded-lg border border-warningLine bg-warningSoft px-3.5 py-2.5 text-xs text-warning">
+            Your Premium period ended on {formatDate(subscription.premiumUntil)}. All of your saved portfolios and AI projects remain intact — renew anytime to create additional portfolios or unlock Premium templates.
+          </div>
+        ) : null}
+
+        <div className="mt-5 border-t border-line pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted">Payment History</h3>
+            <span className="text-[11px] text-faint">{payments.length} record{payments.length === 1 ? '' : 's'}</span>
+          </div>
+
+          {loadingPayments ? (
+            <p className="mt-3 text-xs text-muted">Loading payment records…</p>
+          ) : payments.length === 0 ? (
+            <p className="mt-3 rounded-lg border border-dashed border-lineStrong px-3.5 py-4 text-center text-xs text-muted">
+              No payment transactions recorded on this account yet.
+            </p>
+          ) : (
+            <div className="mt-3 overflow-x-auto rounded-lg border border-line" data-testid="payment-history-table">
+              <table className="min-w-full divide-y divide-line text-left text-xs">
+                <thead className="bg-canvasAlt text-[11px] font-medium text-muted">
+                  <tr>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Plan</th>
+                    <th className="px-3 py-2">Amount</th>
+                    <th className="px-3 py-2">Payment Type</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Reference</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line bg-surface">
+                  {payments.map((payment) => {
+                    const isSimulatedRow = Boolean(payment.isSimulated || payment.provider === 'dev');
+                    const displayAmount = Number(
+                      payment.amount ?? Math.round((payment.amountPaise || 0) / 100)
+                    ).toLocaleString('en-IN');
+                    const displayCurrency = payment.currency || 'INR';
+
+                    return (
+                      <tr key={payment.id} data-testid="payment-history-row">
+                        <td className="whitespace-nowrap px-3 py-2 text-muted">
+                          {formatDate(payment.createdAt)}
+                        </td>
+                        <td className="px-3 py-2 font-medium capitalize text-ink">
+                          {payment.interval || payment.plan}
+                        </td>
+                        <td
+                          className="whitespace-nowrap px-3 py-2 font-mono font-semibold tabular-nums text-ink"
+                          data-testid="payment-history-amount"
+                        >
+                          ₹{displayAmount}{' '}
+                          <span className="text-[10.5px] font-normal text-muted">{displayCurrency}</span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          {isSimulatedRow ? (
+                            <span
+                              data-testid="payment-simulated-pill"
+                              className="inline-flex items-center rounded-full border border-warningLine bg-warningSoft px-2 py-0.5 text-[10.5px] font-semibold text-warning"
+                            >
+                              Simulated Payment (Demo)
+                            </span>
+                          ) : payment.provider === 'razorpay' ? (
+                            <span className="inline-flex items-center rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10.5px] font-semibold text-accent">
+                              Razorpay Checkout
+                            </span>
+                          ) : (
+                            <span className="text-[11px] capitalize text-muted">
+                              {payment.provider || '—'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          <span
+                            className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-semibold capitalize ${
+                              payment.status === 'verified' || payment.status === 'captured'
+                                ? 'border-successLine bg-successSoft text-success'
+                                : payment.status === 'failed'
+                                  ? 'border-dangerLine bg-dangerSoft text-danger'
+                                  : 'border-line bg-canvasAlt text-muted'
+                            }`}
+                          >
+                            {isSimulatedRow && payment.status === 'verified'
+                              ? 'Simulated · Verified'
+                              : isSimulatedRow && payment.status === 'failed'
+                                ? 'Simulated · Failed'
+                                : payment.status}
+                          </span>
+                        </td>
+                        <td className="max-w-[200px] truncate px-3 py-2 font-mono text-[11px] text-faint">
+                          {payment.razorpayPaymentId ||
+                            payment.razorpayOrderId ||
+                            payment.razorpaySubscriptionId ||
+                            payment.receipt ||
+                            '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Appearance */}
       <div className="rounded-lg border border-line bg-surface p-5">
         <div className="flex items-start gap-3">
@@ -467,6 +749,26 @@ export default function Settings() {
       ) : null}
 
       {!user ? <Alert tone="warning" title="You are signed out">Sign in again to manage your account.</Alert> : null}
+
+      <ConfirmDialog
+        open={cancelSubOpen}
+        onClose={() => setCancelSubOpen(false)}
+        onConfirm={handleCancelSubscription}
+        busy={cancellingSub}
+        title="Cancel subscription auto-renewal?"
+        description="Your Premium features remain active until the end of your current paid period, and none of your portfolios or AI projects will be deleted."
+        confirmLabel="Cancel auto-renewal"
+      />
+
+      <PremiumDialog
+        open={upgradeOpen}
+        onClose={() => {
+          setUpgradeOpen(false);
+          loadPayments();
+        }}
+        featureTitle="Upgrade to PortiAI Premium"
+        featureDescription="Unlock all 106 templates, unlimited portfolios, AI Project Builder, and Advanced AI Analysis."
+      />
     </div>
   );
 }

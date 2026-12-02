@@ -3,6 +3,12 @@ import { sanitizeText, sanitizeUrl, sanitizeStringArray } from '../utils/sanitiz
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+const galleryItemSchema = z.object({
+  url: z.string().trim().max(2048),
+  alt: z.string().trim().max(200).optional().default(''),
+  caption: z.string().trim().max(300).optional().default(''),
+});
+
 export const blogPostSchema = z.object({
   portfolioId: z.string().regex(/^[a-f0-9]{24}$/i, 'Choose a portfolio for this post.'),
   title: z.string().trim().min(3, 'Give the post a title of at least 3 characters.').max(160),
@@ -10,6 +16,7 @@ export const blogPostSchema = z.object({
   excerpt: z.string().trim().max(320).optional().default(''),
   content: z.string().max(20000).optional().default(''),
   coverUrl: z.string().trim().max(2048).optional().default(''),
+  gallery: z.array(galleryItemSchema).max(16).optional(),
   tags: z.array(z.string().max(30)).max(8).optional().default([]),
 });
 
@@ -43,6 +50,16 @@ export const normalizeBlogBody = (body = {}) => {
   // can never inject markup into the public page.
   if (typeof body.content === 'string') out.content = sanitizeText(body.content, 20000);
   if (typeof body.coverUrl === 'string') out.coverUrl = sanitizeUrl(body.coverUrl);
+  if (Array.isArray(body.gallery)) {
+    out.gallery = body.gallery
+      .slice(0, 16)
+      .map((item) => ({
+        url: sanitizeUrl(typeof item === 'string' ? item : item?.url),
+        alt: sanitizeText(item?.alt, 200),
+        caption: sanitizeText(item?.caption, 300),
+      }))
+      .filter((item) => item.url);
+  }
   if (Array.isArray(body.tags)) out.tags = sanitizeStringArray(body.tags, { maxItems: 8, maxLength: 30 });
   return out;
 };

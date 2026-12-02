@@ -36,7 +36,7 @@ a successful payment.
 | Template catalogue | Done | **106 templates**: 100 premium (10 layouts × 10 visual styles, each pair used once) plus the six original free designs. Every entry has a stable id, name, category, tags, style, appearance, description, accent and access tier (`client/src/data/templateCatalogue.js`) |
 | Template gallery | Done | Search across names/keywords, category/style/appearance/access filters, featured/newest/A–Z sorting, 12-at-a-time Load more with accurate counts, live rendered previews (lazy-mounted), empty state, Premium lock indicators, in-use badges |
 | Template preview | Done | Modal preview at desktop/tablet/mobile plus a dedicated `/templates/:id` page with a full-height live render, design metadata, related templates and Use-template action |
-| Premium plans and entitlement | Done | Server-side plan on the user document, `GET /api/subscription`, public pricing via `GET /api/subscription/plans` (monthly + yearly, from `server/src/config/pricing.js`), working **Upgrade to Premium** flow (`POST /api/subscription/checkout` → hosted checkout or development activation), gating on portfolio create/update, entitlement re-checked on a poll and on tab focus, upgrade prompt on locked templates, operator grant script, signed billing webhook. No client-side unlock |
+| Premium plans and entitlement | Done | Three plans on one dedicated `/pricing` page: Free, **Monthly ₹9 first month then ₹299/month recurring**, **Yearly ₹3,050 (₹3,588 at the monthly rate, 15% off)**. Razorpay Checkout.js with server-side order/subscription creation, HMAC signature verification, captured-payment check, mandate authorisation for the recurring ₹299, webhook signature verification, idempotency, receipts, cancellation, renewal/expiry sweep and entitlement checks on every premium route. Maintained entitlement on `/api/subscription`; poll + tab-focus refresh; operator grant script. No client-side unlock |
 | Editor | Done | Seven tabs, debounced autosave with status, desktop/tablet/mobile previews, accent/font/density, section order and visibility, blog settings, publish |
 | My Portfolios | Done | Grid/list views, search + status filters + sort, thumbnails, preview, duplicate, share, delete with confirmation, analysis score |
 | Portfolio analyzer | Done | Portfolio rubric (7 categories, 100 points) and a website scanner (6 categories) for a live URL or uploaded HTML; severity-grouped findings; apply selected rewrites |
@@ -45,13 +45,16 @@ a successful payment.
 | Public portfolio + blog | Done | `/p/:slug` and `/p/:slug/blog`, rendered by the chosen template from saved data, SEO title/description, no dashboard chrome |
 | Settings | Done | Profile, password change, appearance and notification preferences, account deletion with password confirmation |
 | AI generation | Done | Biography, summary, project description, achievement, skills, blog text, section copy, chat-builder drafting; validated JSON; quota handling |
-| Documentation | Done | README, API reference, analyzer rubric, deployment guide, testing log, project report outline |
+| AI Project Builder | Done | Premium-only `/dashboard/ai-builder`: idea → stack (HTML/CSS/JS, React, React+Express, MERN, Python) → **Starter / Standard / Advanced** complexity → complete generated files, README and setup steps. Two-stage plan → file-batch pipeline with a validated manifest, individual retries for missing/truncated files, JSON-mode Gemini calls on a **dedicated project key**, no partial projects, monthly credits, full regeneration and per-file AI edits. Organised file tree, manual save, ZIP download, sandboxed static preview, and one-click add to a portfolio. Free accounts get a professional locked screen; the API returns `403 PREMIUM_REQUIRED` |
+| Project images | Done | JPG/PNG/WebP upload per project with 16:9 preview, replace, remove, alt text, type/size validation and automatic resizing. The server verifies ownership, stores only the URL + `imageMeta`, and every template renders a cover with `object-fit: cover` or a designed placeholder |
+| Admin panel | Done | Dedicated `/admin/login` and `/admin/dashboard` with responsive navigation, real database overview, user/subscription/payment/AI/portfolio/blog/template management, CSV reports, profile/password settings and audit log. Every `/api/admin/*` route is protected by database-verified admin authorization; no secrets are exposed |
+| Documentation | Done | README, API reference, analyzer rubric, deployment guide, testing log, project report outline, and [admin provisioning/operations](docs/ADMIN.md) |
 
 ### Route map
 
 | Route | Access |
 | --- | --- |
-| `/`, `/features`, `/templates`, `/templates/:id`, `/premium`, `/privacy`, `/terms` | public |
+| `/`, `/features`, `/templates`, `/templates/:id`, `/premium`, `/pricing`, `/privacy`, `/terms` | public |
 | `/login`, `/register`, `/forgot-password` | public (redirect to the dashboard when already signed in) |
 | `/p/:slug`, `/p/:slug/blog`, `/p/:slug/blog/:postSlug` | public portfolio and blog |
 | `/dashboard` | signed in |
@@ -60,6 +63,10 @@ a successful payment.
 | `/dashboard/portfolio/:id/edit`, `/dashboard/portfolio/:id/analyze` | signed in (owner only) |
 | `/dashboard/analyzer`, `/dashboard/blog`, `/dashboard/blog/:id` | signed in |
 | `/dashboard/publish/:id`, `/dashboard/settings` | signed in (owner only) |
+| `/dashboard/billing`, `/dashboard/ai-builder` | signed in |
+| `/admin/login` | public login form; administrator role is verified by the API |
+| `/admin/dashboard`, `/admin/users`, `/admin/portfolios`, `/admin/ai-builder`, `/admin/subscriptions`, `/admin/payments`, `/admin/blog`, `/admin/templates`, `/admin/analytics`, `/admin/reports`, `/admin/settings` | signed in as an administrator (`role=admin` or `ADMIN_EMAILS`); normal users return to `/dashboard` |
+| `/dashboard/admin` | legacy in-dashboard admin overview (kept for compatibility) |
 
 Things that are deliberately **not** implemented, and the UI says so instead of pretending:
 
@@ -69,10 +76,11 @@ Things that are deliberately **not** implemented, and the UI says so instead of 
   buttons are not shown rather than being mocked.
 * **Automatic AI content on every save** — AI is opt-in per field so the shared free-tier quota is not
   consumed by background requests.
-* **A bundled payment provider** — the checkout *flow* is implemented (hosted-checkout redirect plus a
-  signed webhook that verifies the payment server-side), but no provider account or credentials ship in
-  this repository. Until `BILLING_CHECKOUT_URL_*` and `BILLING_WEBHOOK_SECRET` are configured, the API
-  answers `503 BILLING_NOT_CONFIGURED` and `/premium` says so instead of faking a successful payment.
+* **Live payment credentials** — the Razorpay integration is complete, but no account or keys ship in
+  this repository. Until `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` are set,
+  `/pricing` explains that payments are unavailable and nothing can be charged or activated. In
+  non-production the existing `BILLING_DEV_UPGRADE` switch can still activate a plan for testing and is
+  always disabled when `NODE_ENV=production`.
 * **Custom domains and PDF export** — neither is implemented.
 
 ---
@@ -92,8 +100,13 @@ Google AI Studio and change over time. Current documentation lists the Flash, Fl
 and Gemma models as free-capable, and **Pro-tier models have been removed from the free tier**
 (only Flash / Flash-Lite remain free as of 2026). Practical consequences for this project:
 
-* Keep `GEMINI_MODEL` on a Flash or Flash-Lite model. A Pro model will return 404 for a free key,
-  and the app will say so instead of failing silently.
+* Keep `GEMINI_PROJECT_MODEL` and `GEMINI_PORTFOLIO_MODEL` on a Flash or Flash-Lite model. A Pro model
+  can be unavailable to a free key, and the app will say so instead of failing silently.
+* Use **two keys**: `GEMINI_PROJECT_API_KEY` for the Project Builder and `GEMINI_PORTFOLIO_API_KEY`
+  for bios/analysis. Quota is counted per Google Cloud project, but keeping the keys separate means one
+  feature cannot exhaust the other. `GEMINI_API_KEY` remains a legacy fallback for both.
+* Project generation disables Gemini 2.5 hidden thinking by default (`GEMINI_PROJECT_THINKING_BUDGET=0`). On Gemini 3.x it sends `thinkingLevel: "low"`, because 3.x Flash-Lite rejects `thinkingBudget: 0` with HTTP 400
+  so the output budget belongs to JSON and files, not internal reasoning tokens.
 * Quotas are counted **per Google Cloud project**, not per key, and reset at midnight Pacific time.
 * The backend enforces its own per-account ceiling (`AI_DAILY_REQUEST_CAP`, default 200/day) and a
   per-minute rate limit (`AI_RATE_LIMIT_PER_MIN`, default 12) so one demo account cannot burn the
@@ -208,8 +221,10 @@ Useful environment variables (full list in `server/.env.example`):
 PORT=5000
 NODE_ENV=development
 MONGODB_URI=your_mongodb_connection_string
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_PORTFOLIO_API_KEY=your_portfolio_gemini_key
+GEMINI_PROJECT_API_KEY=your_project_builder_gemini_key
+GEMINI_PORTFOLIO_MODEL=gemini-2.5-flash
+GEMINI_PROJECT_MODEL=gemini-2.5-flash
 CLIENT_URL=http://localhost:5173
 SESSION_SECRET=replace_with_a_long_random_secret
 AI_DAILY_REQUEST_CAP=200
@@ -290,9 +305,24 @@ In production the frontend and the API are separate origins, so the variable mus
 | `PORT` | production | Port the API listens on (Render sets this) |
 | `NODE_ENV` | production | `development` / `production`; drives cookie flags and error verbosity |
 | `MONGODB_URI` | production | MongoDB Atlas connection string |
-| `GEMINI_API_KEY` | no | Server-side Gemini key. Missing key ⇒ AI endpoints return 503 with a clear message; the rule-based analyzer still works |
-| `GEMINI_MODEL` | no | Default `gemini-2.5-flash`; must be enabled for your key |
-| `GEMINI_TIMEOUT_MS` | no | Request timeout, default 25000 |
+| `GEMINI_PROJECT_API_KEY` | for the Project Builder | Dedicated server-side Gemini key for file/code generation. Missing key ⇒ Project Builder returns 503; portfolio AI is unaffected |
+| `GEMINI_PORTFOLIO_API_KEY` | for portfolio AI | Dedicated key for bios, summaries, descriptions and analysis. Missing key ⇒ those buttons return 503 |
+| `GEMINI_API_KEY` | no | Legacy fallback for both keys when the dedicated variables are empty |
+| `GEMINI_PROJECT_MODEL` / `GEMINI_PORTFOLIO_MODEL` | no | Model ids for each integration; default `gemini-2.5-flash`. Use Flash or Flash-Lite |
+| `GEMINI_PROJECT_THINKING_BUDGET` | no | Project Builder thinking preference. `0` disables it on Gemini 2.5 and maps to `thinkingLevel: "low"` on Gemini 3.x (Gemini 3 cannot fully disable thinking); `-1` uses the provider default |
+| `AI_PROVIDER` | no | `gemini` (default) or `openai` (any OpenAI-compatible endpoint) |
+| `OPENAI_API_KEY` / `OPENAI_BASE_URL` | no | Required only when `AI_PROVIDER=openai` |
+| `AI_MODEL` | no | Optional model override for the project builder when `AI_PROVIDER=openai` |
+| `AI_PROJECT_CREDITS_MONTHLY` | no | AI Project Builder credits per user per month, default 20 |
+| `AI_PROVIDER_TIMEOUT_MS` | no | Timeout for one provider request (plan or file batch), default 75000 |
+| `AI_PROJECT_TIMEOUT_MS` | no | Overall generation budget including planning, batches and retries, default 240000 |
+| `AI_PROVIDER_RETRIES` | no | Bounded retries for transient provider failures, default 1 |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | for payments | Razorpay API credentials. The secret stays on the server; only `key_id` reaches Checkout.js |
+| `RAZORPAY_WEBHOOK_SECRET` | for payments | Signing secret for `/api/subscription/webhook/razorpay` |
+| `RAZORPAY_PLAN_ID_MONTHLY` / `_YEARLY` | no | Reuse existing Razorpay plan ids instead of creating them |
+| `PREMIUM_PRICE_INTRO` / `_MONTHLY` / `_YEARLY` / `_YEARLY_ORIGINAL` | no | Server-side price overrides (defaults 9 / 299 / 3050 / 3588) |
+| `ADMIN_EMAILS` | no | Comma-separated emails allowed to open the admin dashboard |
+| `GEMINI_TIMEOUT_MS` | no | Portfolio AI request timeout, default 25000 |
 | `CLIENT_URL` | yes | Comma-separated allowed frontend origins (CORS), no trailing slash |
 | `SESSION_SECRET` | yes | Long random string used to sign session tokens |
 | `SESSION_DAYS` | no | Session lifetime, default 7 |
@@ -315,9 +345,10 @@ and visible to any visitor. The Gemini key and the session secret stay on the se
 
 Full request/response documentation: [`docs/API.md`](docs/API.md).
 
-Tests: `cd client && npm test` (48 catalogue/theme/draft checks), `cd client && npm run smoke` (renders
-all 106 templates and every route to static HTML), `cd server && npm test` (66 HTTP checks against a
-real database), `node scripts/sync-template-catalogue.mjs --check`.
+Tests: `cd client && npm test` (62 catalogue/theme/draft checks), `cd client && npm run smoke` (renders
+all 106 templates and every route to static HTML), `cd server && npm test` (**134 checks** — 73 API +
+36 commerce/AI + 25 Project Builder pipeline) covering Razorpay verification, webhooks, all three
+generation modes, retries/truncation, image ownership and admin reporting. `npm test` runs all three server suites.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
@@ -352,15 +383,36 @@ real database), `node scripts/sync-template-catalogue.mjs --check`.
 | GET | `/api/public/:slug` | – | Published portfolio only |
 | GET | `/api/public/:slug/blog` | – | Published posts of a published, blog-enabled portfolio |
 | GET | `/api/public/:slug/blog/:postSlug` | – | A single published post |
-| GET | `/api/subscription` | ✔ | Current entitlements, catalogue sizes, plan copy |
-| POST | `/api/subscription/webhook` | shared secret | Billing provider callback (501 until `BILLING_WEBHOOK_SECRET` is set) |
+| GET | `/api/subscription/plans` | – | Free/monthly/yearly plans, prices and payment availability |
+| GET | `/api/subscription` | ✔ | Current entitlements, subscription record, AI credits, catalogue |
+| POST | `/api/subscription/razorpay/checkout` | ✔ | Create a ₹9 order / yearly subscription from server-side prices |
+| POST | `/api/subscription/razorpay/verify` | ✔ | Verify the Checkout.js signature and captured payment; activates Premium |
+| POST | `/api/subscription/razorpay/mandate` | ✔ | Create/reuse the ₹299 monthly mandate after the intro month |
+| GET | `/api/subscription/history` | ✔ | Subscription history and receipts |
+| GET | `/api/subscription/payments/:id` | ✔ | One receipt (owner only) |
+| POST | `/api/subscription/cancel` | ✔ | Cancel at period end (or immediately) with an access-until date |
+| POST | `/api/subscription/webhook/razorpay` | signature | Raw-body Razorpay webhook, idempotent and amount-checked |
+| POST | `/api/subscription/webhook` | shared secret | Legacy hosted-checkout callback |
+| GET | `/api/ai-projects/meta` | ✔ premium | Stacks, complexities and AI availability |
+| GET | `/api/ai-projects/credits` | ✔ premium | Monthly AI credit balance |
+| GET/POST | `/api/ai-projects`, `/api/ai-projects/generate` | ✔ premium | List / generate a project |
+| GET/DELETE | `/api/ai-projects/:id` | ✔ premium | Read or delete an owned project |
+| POST | `/api/ai-projects/:id/regenerate` | ✔ premium | Rebuild all files (1 credit) |
+| POST | `/api/ai-projects/:id/files/regenerate` | ✔ premium | Regenerate/modify one file (1 credit) |
+| PATCH | `/api/ai-projects/:id/files` | ✔ premium | Manual file save (free) |
+| GET | `/api/ai-projects/:id/download` | ✔ premium | ZIP download |
+| POST | `/api/ai-projects/:id/add-to-portfolio` | ✔ premium | Append to an owned portfolio |
+| POST | `/api/uploads` | ✔ | Upload a portrait or project screenshot |
+| GET/DELETE | `/api/uploads/:id` | public / owner | Serve image / delete own media |
+| GET | `/api/admin/summary` | admin | Subscribers, revenue, AI usage, failures |
+| GET | `/api/admin/subscriptions`, `/payments`, `/ai-usage`, `/webhooks` | admin | Paginated reporting |
 
 All private endpoints require the session cookie and re-check ownership in the database. Another
 user's portfolio id returns `404` (not `403`) so ids cannot be probed.
 
 Selecting a premium template without an active plan returns `403` with `error.code = "PREMIUM_REQUIRED"`,
 on both `POST /api/portfolios` and `PUT /api/portfolios/:id`. The plan itself can only change server-side
-(operator script or signed webhook).
+(verified Razorpay checkout, signed webhook or the operator script).
 
 ---
 
@@ -402,38 +454,42 @@ back to Dark instead of breaking the page.
 
 ### Entitlement and pricing
 
-`User.plan` (`free` | `premium`, optional `premiumUntil`) is written only by the server. The API gates
-premium template selection on create and update, and `/api/subscription` is polled by the client (plus
-on tab focus) so a plan that becomes active unlocks the catalogue without a reload.
+`User.plan` (`free` | `premium`), `premiumUntil` and the linked `Subscription` record are written only by
+the server. Premium means **`plan === "premium"` and `premiumUntil > now`**; every premium template write
+and every `/api/ai-projects/*` call re-checks it. The client polls `/api/subscription` and refreshes on
+tab focus, so a plan that becomes active unlocks the UI without a reload.
 
-**Price.** Every amount shown anywhere comes from one file, `server/src/config/pricing.js`, and is
-configurable without touching code:
+**Prices.** One file, `server/src/config/pricing.js`, is the source of truth. Amounts are sent to
+Razorpay in minor units; the browser can never supply a price.
 
-| Variable | Meaning | If unset |
+| Plan | Charged today | Then |
 | --- | --- | --- |
-| `PREMIUM_PRICE_MONTHLY` | Total charged per month | Indicative `199` |
-| `PREMIUM_PRICE_YEARLY` | Total charged per year | Indicative `1999` |
-| `PREMIUM_CURRENCY` | ISO currency code (default `INR`) | `INR` |
+| Monthly | ₹9 one-time intro (first month) | ₹299 every month, recurring |
+| Yearly | ₹3,050 | ₹3,050 every year; ₹3,588 at the monthly rate, saving ₹538 (15%) |
+| Free | ₹0 | ₹0 |
 
-While the amounts are the indicative ones the API reports `pricing.source: "default"` and the Premium
-page labels the price as indicative. Set both variables to remove the note and show the real price.
+Overrides: `PREMIUM_PRICE_INTRO`, `PREMIUM_PRICE_MONTHLY`, `PREMIUM_PRICE_YEARLY`,
+`PREMIUM_PRICE_YEARLY_ORIGINAL`, `PREMIUM_CURRENCY`.
 
-**Upgrade path.** `POST /api/subscription/checkout` is the only user-initiated route, and it never
-grants access by itself in production:
+**Upgrade path.** `/pricing` is the only purchase UI.
 
-1. **Hosted checkout** — set `BILLING_CHECKOUT_URL_MONTHLY` / `BILLING_CHECKOUT_URL_YEARLY`. The API
-   returns that URL, the browser goes to the provider, and the plan is activated only by the signed
-   webhook (`BILLING_WEBHOOK_SECRET`) after a verified payment.
-2. **Development activation** — outside production, `BILLING_DEV_UPGRADE` (default on) lets the signed-in
-   user activate Premium from the UI so the unlock flow can be tested without a provider. It is always
-   disabled when `NODE_ENV=production`.
-3. **Operator grant** — with neither configured the API answers `503 BILLING_NOT_CONFIGURED` and the UI
-   shows that message instead of a fake success:
-   ```bash
-   cd server
-   node scripts/grant-premium.mjs --email you@example.com --plan premium
-   node scripts/grant-premium.mjs --email you@example.com --plan free
-   ```
+1. **Monthly** — `POST /api/subscription/razorpay/checkout` creates a ₹9 order. After Checkout.js succeeds
+   the server verifies the signature and the captured Razorpay payment, grants one month, and the client
+   opens a second Checkout window to authorise the ₹299 mandate. The mandate uses
+   `start_at = premiumUntil`, so the first recurring charge happens when the ₹9 month ends. If the user
+   closes that window, the paid month stays active and Billing offers “authorise recurring billing”.
+2. **Yearly** — one ₹3,050 Razorpay subscription is created and verified the same way.
+3. **Webhooks** — `POST /api/subscription/webhook/razorpay` verifies
+   `HMAC_SHA256(raw_body, RAZORPAY_WEBHOOK_SECRET)`, de-duplicates by event id and only extends access when
+   the amount and currency match the plan. It covers renewals, failures and subscription cancellations.
+4. **Development activation** — outside production, `BILLING_DEV_UPGRADE` (default on) can activate a plan
+   without a provider. Always disabled when `NODE_ENV=production`.
+5. **Operator grant** — `node scripts/grant-premium.mjs --email … --plan …`.
+
+**Cancellation and expiry.** Cancelling stops future renewals and keeps access to the end of the paid
+period; the billing page shows the exact date. The expiry sweep runs at boot and every 10 minutes.
+Failed renewals increment `retryCount`, keep paid access until the period ends, and are visible in the
+admin panel.
 
 ## 7. Security model
 
@@ -459,8 +515,8 @@ grants access by itself in production:
 
 ## 8. AI behaviour and quota handling
 
-* The Gemini key is read from `process.env.GEMINI_API_KEY` **on the server only**; the browser talks
-  exclusively to `/api/ai/*`.
+* Gemini keys are read **on the server only**; the browser talks exclusively to `/api/ai/*`. The
+  Project Builder uses `GEMINI_PROJECT_API_KEY`; portfolio writing uses `GEMINI_PORTFOLIO_API_KEY`.
 * Prompts are constrained: the model receives only the facts the user entered, with an explicit
   instruction not to invent degrees, employers, certifications, awards or skills.
 * Responses are requested as JSON, parsed defensively (code fences tolerated), then validated with Zod
@@ -471,9 +527,12 @@ grants access by itself in production:
   | --- | --- | --- | --- |
   | No key configured | 503 | `NOT_CONFIGURED` | "AI is not configured", everything else keeps working |
   | Daily/per-minute quota | 429 | `QUOTA` / `RATE` | Clear message + retry button, retry-after shown when provided |
-  | Timeout | 502 | `TIMEOUT` | Retry offered |
+  | Timeout | 504 | `TIMEOUT` | Retry offered; the credit is refunded |
   | Empty/invalid output | 502 | `BAD_RESPONSE` | "Could not be used, try regenerating" |
-  | Provider 5xx | 502 | `UNAVAILABLE` | Retry offered |
+  | Truncated output (`MAX_TOKENS`) | 502 | `TRUNCATED` | Retried per file, then refunded if still truncated |
+  | Incomplete manifest | 502 | `INCOMPLETE_PROJECT` | Nothing partial is saved; credit refunded |
+  | Provider 5xx | 503 | `UNAVAILABLE` | One bounded retry, then a clear message |
+  | Invalid key / API not enabled / model missing | 503 | `INVALID_KEY` / `PERMISSION` / `MODEL_NOT_FOUND` | Names the environment variable to check |
 
 * The analyzer **always** computes the deterministic score first. If AI enrichment fails, the rule
   result is returned with a label stating AI feedback was not used. AI contributions appear as
@@ -487,10 +546,11 @@ Both suites were executed in this environment; see [`docs/TESTING.md`](docs/TEST
 commands and output.
 
 ```bash
-cd server && npm test                              # 42 HTTP checks: real Express app, real mongod, stub Gemini
-cd client && npm test                              # 10 unit checks: 9-template registry, normalisation, fallback
+cd server && npm test                              # 134 checks (73 API + 36 commerce/AI + 25 pipeline): real Express app + MongoDB, Gemini/Razorpay stubs
+cd client && npm test                              # 62 catalogue/theme/draft checks
 cd client && npm run build                         # production build (passes cleanly)
-GEMINI_API_KEY=… node server/scripts/check-gemini.mjs   # one real request to Google, with translated errors
+GEMINI_PORTFOLIO_API_KEY=… node server/scripts/check-gemini.mjs            # portfolio key/model
+GEMINI_PROJECT_API_KEY=… node server/scripts/check-gemini.mjs --project    # Project Builder key + JSON mode
 ```
 
 The API suite covers registration, duplicate email, validation errors, login failure parity, logout
@@ -520,10 +580,12 @@ Step-by-step instructions (MongoDB Atlas, Gemini key, Render, Vercel, CORS, post
 troubleshooting) are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Short version:
 
 1. **MongoDB Atlas** — free M0 cluster, database user, network access, copy the SRV string.
-2. **Gemini** — create a key in AI Studio; confirm the model id is enabled for your project.
+2. **Gemini** — create two keys in AI Studio (portfolio + Project Builder) and confirm the model ids
+   are enabled for your project.
 3. **Render** — new Web Service from the repo, root directory `server`, build `npm install`,
-   start `npm start`, health check `/api/health`; set `MONGODB_URI`, `GEMINI_API_KEY`,
-   `SESSION_SECRET`, `CLIENT_URL` (your Vercel URL), `NODE_ENV=production`.
+   start `npm start`, health check `/api/health`; set `MONGODB_URI`, `GEMINI_PROJECT_API_KEY`,
+   `GEMINI_PORTFOLIO_API_KEY`, their model variables, `SESSION_SECRET`, `CLIENT_URL` (your Vercel URL),
+   `NODE_ENV=production`.
 4. **Vercel** — import `client/`, framework preset Vite, set `VITE_API_BASE_URL` to
    `https://<your-api>.onrender.com/api`, deploy.
 5. Update `CLIENT_URL` on Render to the final Vercel domain, then check `/api/health`, register,
