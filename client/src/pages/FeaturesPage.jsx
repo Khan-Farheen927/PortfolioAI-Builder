@@ -238,7 +238,7 @@ const FEATURE_CATEGORIES = [
       'Accessible contrast ratios across both Dark and Light workspace themes',
     ],
     demoLines: [
-      { label: 'Workspace Theme', value: 'Obsidian Black (#08090F) & Light (#F7F5F2)' },
+      { label: 'Workspace Theme', value: 'Deep Navy (#0A0C12), Golden Amber (#E8B45A) & Light (#FAFAFA)' },
       { label: 'Typography', value: 'Sans, Editorial Serif & Developer Mono pairs' },
       { label: 'Section Control', value: 'Toggle visibility & custom top-to-bottom order' },
     ],

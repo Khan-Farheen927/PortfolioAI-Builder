@@ -76,7 +76,7 @@ export const openRazorpayModalAndVerify = async (checkoutSession) => {
         email: checkoutSession.prefill?.email || '',
       },
       theme: {
-        color: '#7c3aed',
+        color: '#e8b45a',
       },
       ...(checkoutSession.razorpayMode === 'subscription'
         ? { subscription_id: checkoutSession.subscriptionId }

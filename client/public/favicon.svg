@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <style>
     .bg { fill: #ffffff; }
-    .ring { stroke: #e3e8ef; }
-    .glyph { fill: #111827; }
-    .dot { fill: #2563eb; }
+    .ring { stroke: #e4e6eb; }
+    .glyph { fill: #0d1017; }
+    .dot { fill: #a16207; }
     @media (prefers-color-scheme: dark) {
-      .bg { fill: #0b1120; }
-      .ring { stroke: #202c44; }
-      .glyph { fill: #eef2f8; }
-      .dot { fill: #7ea6ff; }
+      .bg { fill: #0a0c12; }
+      .ring { stroke: #1e2330; }
+      .glyph { fill: #f5f6f8; }
+      .dot { fill: #e8b45a; }
     }
   </style>
   <rect class="bg" width="64" height="64" rx="12" />

@@ -29,7 +29,7 @@ import {
 } from '../../utils/portfolioDraft.js';
 import { uploadImage, uploadService } from '../../services/uploadService.js';
 
-const ACCENT_SWATCHES = ['#9333ea', '#a855f7', '#2563eb', '#0d9488', '#ea580c', '#e11d48', '#d97706'];
+const ACCENT_SWATCHES = ['#e8b45a', '#d97706', '#2563eb', '#0d9488', '#ea580c', '#e11d48', '#4f46e5'];
 
 /**
  * Redesigned Center Content Editor of the Portfolio Builder.

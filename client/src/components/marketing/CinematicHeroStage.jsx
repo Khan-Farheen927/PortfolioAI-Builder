@@ -24,14 +24,14 @@ const SCENE_INTERVAL_MS = 2550; // ~800ms smooth vertical scroll + ~1.75s statio
 /**
  * Subtle, restrained ambient hero backdrop.
  *
- * Keeps the canvas predominantly deep black (#08090F) in dark mode with soft
- * violet radial lighting and an optional muted HTML5 <video> hook if configured.
+ * Keeps the canvas predominantly deep navy / near-black (#0A0C12) in dark mode
+ * with whisper-soft warm ambient depth and an optional muted HTML5 <video> hook.
  */
 export function CinematicHeroBackdrop({ videoSrc, videoReady, videoFailed, onCanPlay, onError }) {
   return (
     <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
       <div className="absolute inset-0 ambient-studio-canvas" />
-      <div className="absolute inset-0 studio-grid opacity-70" />
+      <div className="absolute inset-0 studio-grid opacity-30" />
 
       {!videoFailed ? (
         <video
@@ -152,11 +152,11 @@ export default function CinematicHeroStage() {
 
   return (
     <div
-      className="portiai-hero-stage relative w-full"
+      className="portiai-hero-stage relative min-w-0 w-full"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* Subtle violet ambient glow behind the browser window */}
+      {/* Subtle navy & warm gold ambient depth behind the browser window */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -inset-4 -z-10 rounded-3xl opacity-75 blur-3xl"
@@ -164,7 +164,7 @@ export default function CinematicHeroStage() {
       />
 
       {/* Clean Dominant Browser Window Frame */}
-      <div className="overflow-hidden rounded-2xl border border-white/[0.10] bg-surface shadow-float">
+      <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-float">
         {/* Top Browser Chrome */}
         <div className="flex items-center justify-between gap-2 border-b border-line bg-canvasAlt px-4 py-2.5 sm:px-4.5">
           <div className="flex items-center gap-1.5" aria-hidden="true">
@@ -221,17 +221,17 @@ export default function CinematicHeroStage() {
         </div>
 
         {/* Sticky Personal Portfolio Website Header (Inside Riya Mahra's Site) */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-[#0B0C14] px-4 py-2.5 text-white">
+        <div className="flex items-center justify-between gap-2 border-b border-[#1E2433] bg-[#0D1018] px-4 py-2.5 text-[#F5F6F8]">
           <div className="flex min-w-0 items-center gap-2.5">
             <img
               src={RIYA_PORTFOLIO.photo}
               alt={RIYA_PORTFOLIO.name}
               width="26"
               height="26"
-              className="h-6 w-6 shrink-0 rounded-full object-cover object-top ring-1 ring-[#A855F7]/50"
+              className="h-6 w-6 shrink-0 rounded-full object-cover object-top ring-1 ring-[#E8B45A]/55"
             />
             <div className="min-w-0">
-              <p className="truncate text-[12px] font-semibold tracking-[-0.01em] text-white">
+              <p className="truncate text-[12px] font-semibold tracking-[-0.01em] text-[#F5F6F8]">
                 {RIYA_PORTFOLIO.name}
               </p>
             </div>
@@ -239,7 +239,7 @@ export default function CinematicHeroStage() {
 
           <nav
             aria-label="Riya Mahra portfolio sections"
-            className="flex items-center gap-0.5 overflow-x-auto scrollbar-none"
+            className="flex min-w-0 items-center gap-0.5 overflow-x-auto scrollbar-none"
           >
             {RIYA_SCENES.map((scene, idx) => {
               const active = idx === sceneIndex;
@@ -251,8 +251,8 @@ export default function CinematicHeroStage() {
                   aria-current={active ? 'true' : undefined}
                   className={`shrink-0 rounded-md px-2 py-1 text-[10.5px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#9333EA]/25 text-[#E9D5FF] ring-1 ring-[#A855F7]/40'
-                      : 'text-[#A1A1AA] hover:text-white'
+                      ? 'bg-[#E8B45A]/18 text-[#F3C97A] ring-1 ring-[#E8B45A]/40'
+                      : 'text-[#9CA3B0] hover:text-[#F5F6F8]'
                   }`}
                 >
                   {scene.label}
@@ -265,7 +265,7 @@ export default function CinematicHeroStage() {
         {/* Continuous Scrollable Portfolio Webpage Viewport */}
         <div
           ref={viewportRef}
-          className="relative h-[475px] overflow-hidden bg-[#090A11] text-white sm:h-[535px] lg:h-[565px]"
+          className="relative h-[475px] overflow-hidden bg-[#0A0C12] text-[#F5F6F8] sm:h-[535px] lg:h-[565px]"
         >
           {/* Realistic Website Scrollbar Indicator */}
           <div
@@ -273,7 +273,7 @@ export default function CinematicHeroStage() {
             className="pointer-events-none absolute bottom-2 right-1 top-2 z-20 w-1 rounded-full bg-white/[0.04]"
           >
             <div
-              className="w-full rounded-full bg-[#A855F7]/55 transition-transform duration-700 ease-out"
+              className="w-full rounded-full bg-[#E8B45A]/60 transition-transform duration-700 ease-out"
               style={{
                 height: '16%',
                 transform: `translateY(${Math.round(scrollProgressRatio * 520)}%)`,
@@ -295,49 +295,49 @@ export default function CinematicHeroStage() {
                 sectionRefs.current[0] = el;
               }}
               data-scene="profile"
-              className="flex min-h-[475px] flex-col justify-center border-b border-white/[0.07] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
+              className="flex min-h-[475px] flex-col justify-center border-b border-[#1E2433] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
               style={{
                 background:
-                  'radial-gradient(ellipse 70% 55% at 80% 24%, rgba(147, 51, 234, 0.16), transparent 68%), #090A11',
+                  'radial-gradient(ellipse 68% 52% at 80% 24%, rgba(28, 40, 70, 0.42), rgba(232, 180, 90, 0.05) 45%, transparent 70%), #0A0C12',
               }}
             >
               <div className="grid items-center gap-5 sm:grid-cols-[1.22fr_0.78fr] sm:gap-6">
                 <div className="order-2 sm:order-1">
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#A855F7]/30 bg-[#9333EA]/12 px-2.5 py-1 text-[10.5px] font-medium text-[#E9D5FF]">
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#252C3F] bg-[#121622] px-2.5 py-1 text-[10.5px] font-medium text-[#D5D8E0]">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" />
                     {RIYA_PORTFOLIO.availability}
                   </div>
 
-                  <h2 className="mt-3.5 text-[24px] font-semibold leading-[1.1] tracking-[-0.03em] text-white sm:text-[30px]">
+                  <h2 className="mt-3.5 text-[24px] font-semibold leading-[1.1] tracking-[-0.03em] text-[#F5F6F8] sm:text-[30px]">
                     {RIYA_PORTFOLIO.name}
                   </h2>
-                  <p className="mt-1 text-[13.5px] font-medium text-[#C084FC] sm:text-[15px]">
+                  <p className="mt-1 text-[13.5px] font-medium text-[#E8B45A] sm:text-[15px]">
                     {RIYA_PORTFOLIO.title}
                   </p>
 
-                  <p className="mt-3 text-[12.5px] leading-relaxed text-[#A1A1AA] sm:text-[13px]">
+                  <p className="mt-3 text-[12.5px] leading-relaxed text-[#9CA3B0] sm:text-[13px]">
                     {RIYA_PORTFOLIO.intro}
                   </p>
 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#A855F7] to-[#9333EA] px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-sm">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#E8B45A] px-3 py-1.5 text-[11.5px] font-semibold text-[#14100A] shadow-sm">
                       View Projects
                       <ArrowUpRight size={12} aria-hidden="true" />
                     </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#14151F] px-3 py-1.5 text-[11.5px] font-medium text-[#E4E4E7]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-[#252C3F] bg-[#121622] px-3 py-1.5 text-[11.5px] font-medium text-[#D5D8E0]">
                       <Download size={11} aria-hidden="true" />
                       Resume PDF
                     </span>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-white/[0.07] pt-3 text-[11px] text-[#A1A1AA]">
+                  <div className="mt-4 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-[#1E2433] pt-3 text-[11px] text-[#9CA3B0]">
                     <span className="inline-flex items-center gap-1">
-                      <MapPin size={11} className="text-[#C084FC]" aria-hidden="true" />
+                      <MapPin size={11} className="text-[#E8B45A]" aria-hidden="true" />
                       {RIYA_PORTFOLIO.location}
                     </span>
                     {RIYA_PORTFOLIO.socials.map((soc) => (
-                      <span key={soc.label} className="inline-flex items-center gap-1 text-[#D4D4D8]">
-                        <Globe size={10} className="text-[#A855F7]" aria-hidden="true" />
+                      <span key={soc.label} className="inline-flex items-center gap-1 text-[#D5D8E0]">
+                        <Globe size={10} className="text-[#E8B45A]" aria-hidden="true" />
                         {soc.label}
                       </span>
                     ))}
@@ -346,7 +346,7 @@ export default function CinematicHeroStage() {
 
                 {/* Large Realistic Portrait of Riya Mahra */}
                 <div className="order-1 mx-auto w-full max-w-[175px] sm:order-2 sm:max-w-[210px]">
-                  <div className="overflow-hidden rounded-2xl border border-white/12 bg-[#14151F] p-1.5 shadow-xl">
+                  <div className="overflow-hidden rounded-2xl border border-[#252C3F] bg-[#121622] p-1.5 shadow-xl">
                     <img
                       src={RIYA_PORTFOLIO.photo}
                       alt={`${RIYA_PORTFOLIO.name} — ${RIYA_PORTFOLIO.title}`}
@@ -367,14 +367,14 @@ export default function CinematicHeroStage() {
                 sectionRefs.current[1] = el;
               }}
               data-scene="about"
-              className="flex min-h-[475px] flex-col justify-center border-b border-white/[0.07] bg-[#0B0C14] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
+              className="flex min-h-[475px] flex-col justify-center border-b border-[#1E2433] bg-[#0D1018] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C084FC]">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#E8B45A]">
                     01 · About Me
                   </p>
-                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-white sm:text-[20px]">
+                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#F5F6F8] sm:text-[20px]">
                     {RIYA_PORTFOLIO.about.headline}
                   </h3>
                 </div>
@@ -387,7 +387,7 @@ export default function CinematicHeroStage() {
                 />
               </div>
 
-              <div className="mt-3.5 space-y-2.5 text-[12.5px] leading-relaxed text-[#A1A1AA]">
+              <div className="mt-3.5 space-y-2.5 text-[12.5px] leading-relaxed text-[#9CA3B0]">
                 {RIYA_PORTFOLIO.about.paragraphs.map((paragraph) => (
                   <p key={paragraph}>{paragraph}</p>
                 ))}
@@ -397,24 +397,24 @@ export default function CinematicHeroStage() {
                 {RIYA_PORTFOLIO.about.metrics.map((metric) => (
                   <div
                     key={metric.label}
-                    className="rounded-xl border border-white/[0.08] bg-[#14151F] px-3 py-2.5"
+                    className="rounded-xl border border-[#1E2433] bg-[#121622] px-3 py-2.5"
                   >
-                    <p className="text-[16px] font-semibold tracking-tight text-white sm:text-[18px]">
+                    <p className="text-[16px] font-semibold tracking-tight text-[#F5F6F8] sm:text-[18px]">
                       {metric.value}
                     </p>
-                    <p className="mt-0.5 text-[10.5px] text-[#A1A1AA]">{metric.label}</p>
+                    <p className="mt-0.5 text-[10.5px] text-[#9CA3B0]">{metric.label}</p>
                   </div>
                 ))}
               </div>
 
-              <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#14151F]/80 p-3.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#D4D4D8]">
+              <div className="mt-4 rounded-xl border border-[#1E2433] bg-[#121622]/85 p-3.5">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#D5D8E0]">
                   Engineering Focus &amp; Career Interests
                 </p>
                 <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {RIYA_PORTFOLIO.about.interests.map((interest) => (
-                    <div key={interest} className="flex items-center gap-2 text-[11.5px] text-[#E4E4E7]">
-                      <CheckCircle2 size={12} className="shrink-0 text-[#A855F7]" aria-hidden="true" />
+                    <div key={interest} className="flex items-center gap-2 text-[11.5px] text-[#D5D8E0]">
+                      <CheckCircle2 size={12} className="shrink-0 text-[#E8B45A]" aria-hidden="true" />
                       <span>{interest}</span>
                     </div>
                   ))}
@@ -430,37 +430,37 @@ export default function CinematicHeroStage() {
                 sectionRefs.current[2] = el;
               }}
               data-scene="skills"
-              className="flex min-h-[475px] flex-col justify-center border-b border-white/[0.07] bg-[#090A11] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
+              className="flex min-h-[475px] flex-col justify-center border-b border-[#1E2433] bg-[#0A0C12] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C084FC]">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#E8B45A]">
                     02 · Technical Stack
                   </p>
-                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-white sm:text-[20px]">
+                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#F5F6F8] sm:text-[20px]">
                     Core Languages, Frameworks &amp; Cloud Tooling
                   </h3>
                 </div>
-                <Code2 size={18} className="shrink-0 text-[#A855F7]" aria-hidden="true" />
+                <Code2 size={18} className="shrink-0 text-[#E8B45A]" aria-hidden="true" />
               </div>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {RIYA_PORTFOLIO.skillGroups.map((group) => (
                   <div
                     key={group.category}
-                    className="rounded-xl border border-white/[0.08] bg-[#14151F] p-3.5"
+                    className="rounded-xl border border-[#1E2433] bg-[#121622] p-3.5"
                   >
-                    <p className="text-[12px] font-semibold text-white">{group.category}</p>
+                    <p className="text-[12px] font-semibold text-[#F5F6F8]">{group.category}</p>
                     <div className="mt-3 space-y-2.5">
                       {group.skills.map((skill) => (
                         <div key={skill.name}>
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium text-[#E4E4E7]">{skill.name}</span>
-                            <span className="font-mono text-[10px] text-[#C084FC]">{skill.level}%</span>
+                            <span className="font-medium text-[#D5D8E0]">{skill.name}</span>
+                            <span className="font-mono text-[10px] text-[#F3C97A]">{skill.level}%</span>
                           </div>
                           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-[#9333EA] to-[#C084FC]"
+                              className="h-full rounded-full bg-gradient-to-r from-[#D8A24A] to-[#F3C97A]"
                               style={{ width: `${skill.level}%` }}
                             />
                           </div>
@@ -475,7 +475,7 @@ export default function CinematicHeroStage() {
                 {RIYA_PORTFOLIO.coreTags.map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-md border border-white/[0.08] bg-[#14151F] px-2.5 py-1 text-[10.5px] font-medium text-[#D4D4D8]"
+                    className="rounded-md border border-[#1E2433] bg-[#121622] px-2.5 py-1 text-[10.5px] font-medium text-[#D5D8E0]"
                   >
                     {tag}
                   </span>
@@ -491,27 +491,27 @@ export default function CinematicHeroStage() {
                 sectionRefs.current[3] = el;
               }}
               data-scene="projects"
-              className="flex min-h-[475px] flex-col justify-center border-b border-white/[0.07] bg-[#0B0C14] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
+              className="flex min-h-[475px] flex-col justify-center border-b border-[#1E2433] bg-[#0D1018] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
             >
               <div className="flex items-end justify-between gap-2">
                 <div>
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C084FC]">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#E8B45A]">
                     03 · Featured Projects
                   </p>
-                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-white sm:text-[20px]">
+                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#F5F6F8] sm:text-[20px]">
                     Production Applications by {RIYA_PORTFOLIO.name}
                   </h3>
                 </div>
-                <span className="font-mono text-[10.5px] text-[#A1A1AA]">Selected Work</span>
+                <span className="font-mono text-[10.5px] text-[#9CA3B0]">Selected Work</span>
               </div>
 
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 {RIYA_PORTFOLIO.projects.map((project) => (
                   <article
                     key={project.id}
-                    className="flex flex-col overflow-hidden rounded-xl border border-white/[0.10] bg-[#14151F] shadow-sm"
+                    className="flex flex-col overflow-hidden rounded-xl border border-[#22283A] bg-[#121622] shadow-sm"
                   >
-                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-white/[0.08] bg-[#08090F]">
+                    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-[#1E2433] bg-[#0A0C12]">
                       <img
                         src={project.thumbnail}
                         alt={project.name}
@@ -519,16 +519,16 @@ export default function CinematicHeroStage() {
                         height="450"
                         className="h-full w-full object-cover object-top"
                       />
-                      <span className="absolute right-2.5 top-2.5 rounded-full bg-black/70 px-2 py-0.5 text-[9.5px] font-medium text-white backdrop-blur-sm">
+                      <span className="absolute right-2.5 top-2.5 rounded-full bg-black/75 px-2 py-0.5 text-[9.5px] font-medium text-[#F5F6F8] backdrop-blur-sm">
                         {project.role}
                       </span>
                     </div>
                     <div className="flex flex-1 flex-col justify-between p-4">
                       <div>
-                        <h4 className="text-[13.5px] font-semibold leading-snug text-white">
+                        <h4 className="text-[13.5px] font-semibold leading-snug text-[#F5F6F8]">
                           {project.name}
                         </h4>
-                        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#A1A1AA]">
+                        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#9CA3B0]">
                           {project.description}
                         </p>
                       </div>
@@ -537,17 +537,17 @@ export default function CinematicHeroStage() {
                           {project.tags.map((tag) => (
                             <span
                               key={tag}
-                              className="rounded border border-[#A855F7]/25 bg-[#9333EA]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#E9D5FF]"
+                              className="rounded border border-[#E8B45A]/30 bg-[#E8B45A]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#F3C97A]"
                             >
                               {tag}
                             </span>
                           ))}
                         </div>
-                        <div className="flex items-center gap-3 border-t border-white/[0.07] pt-2 text-[10.5px] font-semibold text-[#C084FC]">
+                        <div className="flex items-center gap-3 border-t border-[#1E2433] pt-2 text-[10.5px] font-semibold text-[#E8B45A]">
                           <span className="inline-flex items-center gap-1">
                             <ExternalLink size={11} aria-hidden="true" /> Live Demo
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[#D4D4D8]">
+                          <span className="inline-flex items-center gap-1 text-[#D5D8E0]">
                             <Code2 size={11} aria-hidden="true" /> GitHub
                           </span>
                         </div>
@@ -566,18 +566,18 @@ export default function CinematicHeroStage() {
                 sectionRefs.current[4] = el;
               }}
               data-scene="blog"
-              className="flex min-h-[475px] flex-col justify-center border-b border-white/[0.07] bg-[#090A11] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
+              className="flex min-h-[475px] flex-col justify-center border-b border-[#1E2433] bg-[#0A0C12] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
             >
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C084FC]">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#E8B45A]">
                     04 · Engineering Blog
                   </p>
-                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-white sm:text-[20px]">
+                  <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#F5F6F8] sm:text-[20px]">
                     Notes on Architecture, React &amp; Backend Systems
                   </h3>
                 </div>
-                <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-[#14151F] px-2.5 py-1 sm:flex">
+                <div className="hidden items-center gap-2 rounded-full border border-[#22283A] bg-[#121622] px-2.5 py-1 sm:flex">
                   <img
                     src={RIYA_PORTFOLIO.photo}
                     alt={RIYA_PORTFOLIO.name}
@@ -585,7 +585,7 @@ export default function CinematicHeroStage() {
                     height="20"
                     className="h-5 w-5 rounded-full object-cover object-top"
                   />
-                  <span className="text-[10.5px] font-medium text-[#E4E4E7]">{RIYA_PORTFOLIO.name}</span>
+                  <span className="text-[10.5px] font-medium text-[#D5D8E0]">{RIYA_PORTFOLIO.name}</span>
                 </div>
               </div>
 
@@ -593,9 +593,9 @@ export default function CinematicHeroStage() {
                 {RIYA_PORTFOLIO.blogPosts.map((post) => (
                   <article
                     key={post.id}
-                    className="grid gap-3 rounded-xl border border-white/[0.08] bg-[#14151F] p-3 sm:grid-cols-[136px_1fr] sm:items-center"
+                    className="grid gap-3 rounded-xl border border-[#1E2433] bg-[#121622] p-3 sm:grid-cols-[136px_1fr] sm:items-center"
                   >
-                    <div className="hidden aspect-[16/10] overflow-hidden rounded-lg border border-white/[0.08] bg-[#08090F] sm:block">
+                    <div className="hidden aspect-[16/10] overflow-hidden rounded-lg border border-[#1E2433] bg-[#0A0C12] sm:block">
                       <img
                         src={post.thumbnail}
                         alt={post.title}
@@ -605,8 +605,8 @@ export default function CinematicHeroStage() {
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[#A1A1AA]">
-                        <span className="rounded bg-[#9333EA]/15 px-1.5 py-0.5 font-medium text-[#E9D5FF]">
+                      <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-[#9CA3B0]">
+                        <span className="rounded bg-[#E8B45A]/14 px-1.5 py-0.5 font-medium text-[#F3C97A]">
                           {post.category}
                         </span>
                         <span className="inline-flex items-center gap-1">
@@ -615,10 +615,10 @@ export default function CinematicHeroStage() {
                         </span>
                         <span>· {post.readTime}</span>
                       </div>
-                      <h4 className="mt-1.5 text-[13.5px] font-semibold leading-snug text-white">
+                      <h4 className="mt-1.5 text-[13.5px] font-semibold leading-snug text-[#F5F6F8]">
                         {post.title}
                       </h4>
-                      <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#A1A1AA]">
+                      <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#9CA3B0]">
                         {post.excerpt}
                       </p>
                     </div>
@@ -635,40 +635,40 @@ export default function CinematicHeroStage() {
                 sectionRefs.current[5] = el;
               }}
               data-scene="experience"
-              className="flex min-h-[475px] flex-col justify-center border-b border-white/[0.07] bg-[#0B0C14] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
+              className="flex min-h-[475px] flex-col justify-center border-b border-[#1E2433] bg-[#0D1018] px-5 py-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
             >
               <div>
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C084FC]">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#E8B45A]">
                   05 · Experience &amp; Education
                 </p>
-                <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-white sm:text-[20px]">
+                <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#F5F6F8] sm:text-[20px]">
                   Career Timeline &amp; Academic Background
                 </h3>
               </div>
 
-              <div className="relative mt-4 space-y-3 border-l border-white/12 pl-4">
+              <div className="relative mt-4 space-y-3 border-l border-[#262E42] pl-4">
                 {RIYA_PORTFOLIO.timeline.map((item) => (
                   <div
                     key={`${item.role}-${item.period}`}
-                    className="relative rounded-xl border border-white/[0.08] bg-[#14151F] p-3"
+                    className="relative rounded-xl border border-[#1E2433] bg-[#121622] p-3"
                   >
                     <span
                       aria-hidden="true"
-                      className="absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full border-2 border-[#0B0C14] bg-[#A855F7]"
+                      className="absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full border-2 border-[#0D1018] bg-[#E8B45A]"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1.5">
                         {item.type === 'Education' ? (
-                          <GraduationCap size={13} className="text-[#C084FC]" aria-hidden="true" />
+                          <GraduationCap size={13} className="text-[#F3C97A]" aria-hidden="true" />
                         ) : (
-                          <Briefcase size={13} className="text-[#A855F7]" aria-hidden="true" />
+                          <Briefcase size={13} className="text-[#E8B45A]" aria-hidden="true" />
                         )}
-                        <span className="text-[12.5px] font-semibold text-white">{item.role}</span>
+                        <span className="text-[12.5px] font-semibold text-[#F5F6F8]">{item.role}</span>
                       </div>
-                      <span className="font-mono text-[10.5px] text-[#C084FC]">{item.period}</span>
+                      <span className="font-mono text-[10.5px] text-[#F3C97A]">{item.period}</span>
                     </div>
-                    <p className="mt-0.5 text-[11px] font-medium text-[#D4D4D8]">{item.org}</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#A1A1AA]">{item.detail}</p>
+                    <p className="mt-0.5 text-[11px] font-medium text-[#D5D8E0]">{item.org}</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#9CA3B0]">{item.detail}</p>
                   </div>
                 ))}
               </div>
@@ -677,9 +677,9 @@ export default function CinematicHeroStage() {
                 {RIYA_PORTFOLIO.achievements.map((ach) => (
                   <span
                     key={ach}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#14151F] px-2.5 py-1 text-[10.5px] text-[#E4E4E7]"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#1E2433] bg-[#121622] px-2.5 py-1 text-[10.5px] text-[#D5D8E0]"
                   >
-                    <Award size={11} className="shrink-0 text-[#C084FC]" aria-hidden="true" />
+                    <Award size={11} className="shrink-0 text-[#E8B45A]" aria-hidden="true" />
                     {ach}
                   </span>
                 ))}
@@ -694,19 +694,19 @@ export default function CinematicHeroStage() {
                 sectionRefs.current[6] = el;
               }}
               data-scene="contact"
-              className="flex min-h-[475px] flex-col justify-between bg-[#090A11] px-5 pb-4 pt-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
+              className="flex min-h-[475px] flex-col justify-between bg-[#0A0C12] px-5 pb-4 pt-6 sm:min-h-[535px] sm:px-7 lg:min-h-[565px]"
             >
               <div>
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C084FC]">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#E8B45A]">
                   06 · Get In Touch
                 </p>
-                <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-white sm:text-[20px]">
+                <h3 className="mt-1 text-[18px] font-semibold tracking-[-0.02em] text-[#F5F6F8] sm:text-[20px]">
                   Let’s Build Something Exceptional Together
                 </h3>
 
                 <div className="mt-4 grid gap-4 sm:grid-cols-[0.92fr_1.08fr]">
                   {/* Direct Contact Card */}
-                  <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#14151F] p-3.5">
+                  <div className="flex flex-col justify-between rounded-xl border border-[#1E2433] bg-[#121622] p-3.5">
                     <div>
                       <div className="flex items-center gap-2.5">
                         <img
@@ -714,31 +714,31 @@ export default function CinematicHeroStage() {
                           alt={RIYA_PORTFOLIO.name}
                           width="38"
                           height="38"
-                          className="h-9 w-9 rounded-full object-cover object-top ring-1 ring-[#A855F7]/50"
+                          className="h-9 w-9 rounded-full object-cover object-top ring-1 ring-[#E8B45A]/55"
                         />
                         <div>
-                          <p className="text-[12.5px] font-semibold text-white">{RIYA_PORTFOLIO.name}</p>
-                          <p className="text-[11px] text-[#A1A1AA]">{RIYA_PORTFOLIO.title}</p>
+                          <p className="text-[12.5px] font-semibold text-[#F5F6F8]">{RIYA_PORTFOLIO.name}</p>
+                          <p className="text-[11px] text-[#9CA3B0]">{RIYA_PORTFOLIO.title}</p>
                         </div>
                       </div>
 
-                      <div className="mt-3.5 space-y-2 text-[11.5px] text-[#D4D4D8]">
+                      <div className="mt-3.5 space-y-2 text-[11.5px] text-[#D5D8E0]">
                         <p className="flex items-center gap-2">
-                          <Mail size={12} className="shrink-0 text-[#C084FC]" aria-hidden="true" />
+                          <Mail size={12} className="shrink-0 text-[#E8B45A]" aria-hidden="true" />
                           <span className="truncate">{RIYA_PORTFOLIO.email}</span>
                         </p>
                         <p className="flex items-center gap-2">
-                          <MapPin size={12} className="shrink-0 text-[#A855F7]" aria-hidden="true" />
+                          <MapPin size={12} className="shrink-0 text-[#E8B45A]" aria-hidden="true" />
                           <span>{RIYA_PORTFOLIO.location}</span>
                         </p>
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap gap-1.5 border-t border-white/[0.07] pt-3">
+                    <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[#1E2433] pt-3">
                       {RIYA_PORTFOLIO.socials.map((soc) => (
                         <span
                           key={soc.label}
-                          className="rounded-md border border-white/10 bg-[#0D0E16] px-2 py-1 text-[10px] font-medium text-[#E4E4E7]"
+                          className="rounded-md border border-[#22283A] bg-[#0D1018] px-2 py-1 text-[10px] font-medium text-[#D5D8E0]"
                         >
                           {soc.label}
                         </span>
@@ -747,29 +747,29 @@ export default function CinematicHeroStage() {
                   </div>
 
                   {/* Realistic Portfolio Contact Form */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#14151F] p-3.5">
+                  <div className="rounded-xl border border-[#1E2433] bg-[#121622] p-3.5">
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <span className="block text-[10px] font-medium text-[#A1A1AA]">Your Name</span>
-                          <div className="mt-1 rounded-md border border-white/10 bg-[#0D0E16] px-2.5 py-1.5 text-[11px] text-[#E4E4E7]">
+                          <span className="block text-[10px] font-medium text-[#9CA3B0]">Your Name</span>
+                          <div className="mt-1 rounded-md border border-[#22283A] bg-[#0D1018] px-2.5 py-1.5 text-[11px] text-[#D5D8E0]">
                             Ananya Rao
                           </div>
                         </div>
                         <div>
-                          <span className="block text-[10px] font-medium text-[#A1A1AA]">Work Email</span>
-                          <div className="mt-1 truncate rounded-md border border-white/10 bg-[#0D0E16] px-2.5 py-1.5 text-[11px] text-[#E4E4E7]">
+                          <span className="block text-[10px] font-medium text-[#9CA3B0]">Work Email</span>
+                          <div className="mt-1 truncate rounded-md border border-[#22283A] bg-[#0D1018] px-2.5 py-1.5 text-[11px] text-[#D5D8E0]">
                             hiring@acmecloud.io
                           </div>
                         </div>
                       </div>
                       <div>
-                        <span className="block text-[10px] font-medium text-[#A1A1AA]">Message</span>
-                        <div className="mt-1 rounded-md border border-white/10 bg-[#0D0E16] px-2.5 py-2 text-[11px] leading-snug text-[#D4D4D8]">
+                        <span className="block text-[10px] font-medium text-[#9CA3B0]">Message</span>
+                        <div className="mt-1 rounded-md border border-[#22283A] bg-[#0D1018] px-2.5 py-2 text-[11px] leading-snug text-[#D5D8E0]">
                           Hi Riya — loved your LogiTrace architecture post. Let’s connect regarding our Senior Full-Stack Engineer opening.
                         </div>
                       </div>
-                      <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#A855F7] to-[#9333EA] px-3 py-1.5 text-[11.5px] font-semibold text-white">
+                      <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#E8B45A] px-3 py-1.5 text-[11.5px] font-semibold text-[#14100A]">
                         <Send size={11} aria-hidden="true" />
                         Send Message to Riya
                       </div>
@@ -779,9 +779,9 @@ export default function CinematicHeroStage() {
               </div>
 
               {/* Personal Portfolio Footer */}
-              <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-[10.5px] text-[#A1A1AA]">
+              <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#1E2433] pt-3 text-[10.5px] text-[#9CA3B0]">
                 <span>© {new Date().getFullYear()} {RIYA_PORTFOLIO.name} · All rights reserved</span>
-                <span className="text-[#C084FC]">Published on {RIYA_PORTFOLIO.url}</span>
+                <span className="text-[#E8B45A]">Published on {RIYA_PORTFOLIO.url}</span>
               </footer>
             </section>
           </div>

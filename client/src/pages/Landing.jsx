@@ -224,32 +224,31 @@ export default function Landing() {
 
         <div className="mx-auto w-full max-w-[1380px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <div className="grid items-center gap-10 lg:grid-cols-[0.82fr_1.18fr] lg:gap-12 xl:grid-cols-[0.78fr_1.22fr]">
-            <div className="max-w-xl animate-rise">
+            <div className="min-w-0 max-w-xl animate-rise">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="eyebrow-accent">
                   <Sparkles size={12} aria-hidden="true" />
                   AI Portfolio Builder &amp; Publishing Studio
                 </span>
-                <span className="badge-cyan">{TEMPLATE_COUNT} Live Templates</span>
+                <span className="badge-free">{TEMPLATE_COUNT} Live Templates</span>
               </div>
 
-              <h1 className="mt-5 text-balance text-[36px] font-semibold leading-[1.06] tracking-[-0.035em] text-ink sm:text-[48px] lg:text-[54px]">
-                Create, publish &amp; share a{' '}
-                <span className="text-gradient-accent">standout portfolio.</span>
+              <h1 className="mt-4 text-balance text-[34px] font-semibold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[46px] lg:text-[52px]">
+                Create, publish &amp; share a standout portfolio.
               </h1>
 
-              <p className="mt-5 max-w-xl text-[15.5px] leading-7 text-muted sm:text-[16px]">
+              <p className="mt-4 max-w-xl text-[15px] leading-[1.68] text-muted sm:text-[15.5px]">
                 Built for students, freshers, job seekers, and professionals. Collaborate with Alexa AI, customize{' '}
                 {TEMPLATE_COUNT} responsive templates in a clean 3-panel studio, publish a shareable{' '}
-                <code className="rounded border border-line bg-surfaceRaised px-1.5 py-0.5 font-mono text-[13px] text-ink">
+                <code className="rounded border border-line bg-surfaceRaised px-1.5 py-0.5 font-mono text-[12.5px] text-inkSoft">
                   /p/your-name
                 </code>{' '}
                 portfolio link, and download a polished Portfolio PDF.
               </p>
 
-              <div className="mt-8 flex flex-wrap items-center gap-3">
-                <Link to={startHref} className="btn-primary h-11 px-6 text-[14px]">
-                  {user ? 'Start Building' : 'Start Building'}
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <Link to={startHref} className="btn-primary h-11 px-5 text-[14px]">
+                  Start Building
                   <ArrowRight size={15} aria-hidden="true" />
                 </Link>
                 <Link to="/templates" className="btn-secondary h-11 px-5 text-[14px]">
@@ -257,7 +256,7 @@ export default function Landing() {
                 </Link>
               </div>
 
-              <ul className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12.5px] text-muted">
+              <ul className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted">
                 {[
                   `First portfolio + ${FREE_TEMPLATE_COUNT} templates free`,
                   'Publish public link & Download Portfolio PDF',
@@ -266,7 +265,7 @@ export default function Landing() {
                     : `${TEMPLATE_COUNT} templates included`,
                 ].map((item) => (
                   <li key={item} className="inline-flex items-center gap-1.5">
-                    <Check size={13} className="shrink-0 text-brandCyan-ink" aria-hidden="true" />
+                    <Check size={13} className="shrink-0 text-accent" aria-hidden="true" />
                     <span>{item}</span>
                   </li>
                 ))}

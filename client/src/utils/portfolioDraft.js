@@ -32,7 +32,7 @@ export const emptyDraft = () => ({
   experience: [],
   achievements: [],
   socialLinks: { github: '', linkedin: '', twitter: '', website: '' },
-  theme: { accent: '#9333ea', font: 'sans', density: 'comfortable' },
+  theme: { accent: '#e8b45a', font: 'sans', density: 'comfortable' },
   visibleSections: defaultVisibleSections(),
   blog: { enabled: false, title: '', intro: '' },
 });

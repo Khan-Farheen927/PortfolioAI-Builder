@@ -14,16 +14,16 @@ export const THEMES = [
   {
     id: 'light',
     label: 'Light',
-    description: 'Warm ivory (#F7F5F2), crisp white cards & violet accents',
+    description: 'Clean paper (#FAFAFA), crisp white cards & warm amber-gold accents',
     dark: false,
-    swatches: ['#f7f5f2', '#ffffff', '#9333ea', '#a855f7'],
+    swatches: ['#fafafa', '#ffffff', '#e8b45a', '#a16207'],
   },
   {
     id: 'dark',
     label: 'Dark',
-    description: 'Obsidian black (#08090F), dark slate cards (#14151F) & violet (#9333EA)',
+    description: 'Deep navy-black (#0A0C12), dark slate-navy cards (#11141D) & golden amber (#E8B45A)',
     dark: true,
-    swatches: ['#08090f', '#14151f', '#9333ea', '#c084fc'],
+    swatches: ['#0a0c12', '#11141d', '#e8b45a', '#f3c97a'],
   },
 ];
 
@@ -49,7 +49,7 @@ export const readStoredTheme = () => {
 
 export const resolveInitialTheme = () => readStoredTheme() || DEFAULT_THEME;
 
-const metaColor = (theme) => (theme === 'dark' ? '#08090f' : '#f7f5f2');
+const metaColor = (theme) => (theme === 'dark' ? '#0a0c12' : '#fafafa');
 
 const applyTheme = (theme) => {
   if (typeof document === 'undefined') return;

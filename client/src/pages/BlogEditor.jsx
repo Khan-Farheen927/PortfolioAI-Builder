@@ -46,14 +46,14 @@ const slugify = (value = '') =>
 
 const makeSvgPreset = (bg1, bg2, accent, label) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="800" height="500" fill="url(#g)"/><circle cx="650" cy="110" r="180" fill="${accent}" opacity="0.22"/><rect x="64" y="72" width="672" height="356" rx="22" fill="#14151F" stroke="${accent}" stroke-opacity="0.45" stroke-width="2"/><rect x="104" y="126" width="160" height="18" rx="9" fill="${accent}" opacity="0.85"/><rect x="104" y="168" width="420" height="28" rx="8" fill="#FFFFFF" opacity="0.9"/><rect x="104" y="214" width="340" height="16" rx="6" fill="#A1A1AA" opacity="0.7"/><text x="104" y="368" fill="#C084FC" font-family="Inter,sans-serif" font-size="20" font-weight="600">${label}</text></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="800" height="500" fill="url(#g)"/><circle cx="650" cy="110" r="180" fill="${accent}" opacity="0.18"/><rect x="64" y="72" width="672" height="356" rx="22" fill="#11141D" stroke="${accent}" stroke-opacity="0.45" stroke-width="2"/><rect x="104" y="126" width="160" height="18" rx="9" fill="${accent}" opacity="0.85"/><rect x="104" y="168" width="420" height="28" rx="8" fill="#F5F6F8" opacity="0.92"/><rect x="104" y="214" width="340" height="16" rx="6" fill="#9CA3B0" opacity="0.72"/><text x="104" y="368" fill="#E8B45A" font-family="Inter,sans-serif" font-size="20" font-weight="600">${label}</text></svg>`
   )}`;
 
 const COVER_SUGGESTIONS = [
-  makeSvgPreset('#08090F', '#1E1035', '#9333EA', 'ENGINEERING ARCHITECTURE'),
-  makeSvgPreset('#0B0F1A', '#172554', '#6366F1', 'SYSTEM DESIGN NOTES'),
-  makeSvgPreset('#0D0E16', '#2E1065', '#A855F7', 'FRONTEND UI CRAFT'),
-  makeSvgPreset('#090D16', '#1E293B', '#C084FC', 'RELEASE RETROSPECTIVE'),
+  makeSvgPreset('#0A0C12', '#161D2E', '#E8B45A', 'ENGINEERING ARCHITECTURE'),
+  makeSvgPreset('#0B0F1A', '#172554', '#38BDF8', 'SYSTEM DESIGN NOTES'),
+  makeSvgPreset('#0D1018', '#1C2234', '#F3C97A', 'FRONTEND UI CRAFT'),
+  makeSvgPreset('#090D16', '#1E293B', '#D8A24A', 'RELEASE RETROSPECTIVE'),
 ];
 
 export default function BlogEditor() {

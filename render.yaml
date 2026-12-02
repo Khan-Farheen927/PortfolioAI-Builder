@@ -21,47 +21,10 @@ services:
         value: production
       - key: MONGODB_URI
         sync: false # set in the Render dashboard
-      - key: AI_PROVIDER
-        value: gemini
-      # Separate keys: portfolio AI and the AI Project Builder must not share
-      # quota. Add both secrets in the Render dashboard.
-      - key: GEMINI_PORTFOLIO_API_KEY
-        sync: false
-      - key: GEMINI_PROJECT_API_KEY
-        sync: false
-      - key: GEMINI_PORTFOLIO_MODEL
+      - key: GEMINI_API_KEY
+        sync: false # set in the Render dashboard
+      - key: GEMINI_MODEL
         value: gemini-2.5-flash
-      - key: GEMINI_PROJECT_MODEL
-        value: gemini-2.5-flash
-      - key: GEMINI_PROJECT_THINKING_BUDGET
-        value: "0"
-      # Optional legacy fallback (not required): keep GEMINI_API_KEY only if
-      # you are not setting the two dedicated keys above.
-      - key: AI_PROJECT_CREDITS_MONTHLY
-        value: "20"
-      - key: AI_PROVIDER_TIMEOUT_MS
-        value: "75000"
-      - key: AI_PROJECT_TIMEOUT_MS
-        value: "240000"
-      # Razorpay: add the three secrets in the Render dashboard. The webhook
-      # URL is https://<api-host>/api/subscription/webhook/razorpay.
-      - key: RAZORPAY_KEY_ID
-        sync: false
-      - key: RAZORPAY_KEY_SECRET
-        sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
-        sync: false
-      - key: PREMIUM_PRICE_INTRO
-        value: "9"
-      - key: PREMIUM_PRICE_MONTHLY
-        value: "299"
-      - key: PREMIUM_PRICE_YEARLY
-        value: "3050"
-      - key: PREMIUM_PRICE_YEARLY_ORIGINAL
-        value: "3588"
-      # Comma-separated emails allowed to open the admin dashboard.
-      - key: ADMIN_EMAILS
-        sync: false
       - key: SESSION_SECRET
         generateValue: true
       # Browser origins allowed to call the API with the session cookie.
@@ -72,6 +35,28 @@ services:
         value: https://portiai-frontend.onrender.com
       - key: AI_DAILY_REQUEST_CAP
         value: "200"
+      - key: AI_FREE_DAILY_REQUEST_CAP
+        value: "10"
+      - key: PREMIUM_PRICE_INTRO
+        value: "9"
+      - key: PREMIUM_INTRO_DAYS
+        value: "10"
+      - key: PREMIUM_PRICE_MONTHLY
+        value: "299"
+      - key: PREMIUM_PRICE_YEARLY
+        value: "2499"
+      - key: RAZORPAY_KEY_ID
+        sync: false # set in the Render dashboard
+      - key: RAZORPAY_KEY_SECRET
+        sync: false # set in the Render dashboard
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false # set in the Render dashboard
+      - key: RAZORPAY_PLAN_ID_MONTHLY
+        sync: false # optional: set in Render dashboard for recurring mandates
+      - key: ADMIN_BOOTSTRAP_EMAIL
+        sync: false # optional: set in Render dashboard to provision an ADMIN account
+      - key: ADMIN_BOOTSTRAP_PASSWORD
+        sync: false # optional: >=12 char password when creating a new ADMIN account
 
   # --------------------------------------------------------------- Frontend
   - type: web

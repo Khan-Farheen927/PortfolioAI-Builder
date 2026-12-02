@@ -68,9 +68,8 @@ export async function connectDatabase() {
     console.warn('[db] MongoDB disconnected.');
   });
 
-
     dns.setServers(['8.8.8.8', '8.8.4.4']);
-  
+
 
   await mongoose.connect(uri, {
     serverSelectionTimeoutMS: 12000,

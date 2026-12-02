@@ -261,7 +261,7 @@ export default function AdminDashboard() {
             data={analytics.userGrowth || []}
             valueKey="count"
             labelKey="label"
-            color="#9333EA"
+            color="#E8B45A"
             fillArea={false}
             emptyMessage="No new user registrations recorded in this range."
           />
@@ -275,7 +275,7 @@ export default function AdminDashboard() {
             </div>
             <div className="flex items-center gap-3 text-[11px] text-muted">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-sm bg-[#9333EA]" /> Created
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#E8B45A]" /> Created
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="h-2.5 w-2.5 rounded-sm bg-[#10B981]" /> Published
@@ -286,7 +286,7 @@ export default function AdminDashboard() {
             data={analytics.portfolioCreation || []}
             primaryKey="created"
             primaryLabel="Created"
-            primaryColor="#9333EA"
+            primaryColor="#E8B45A"
             secondaryKey="published"
             secondaryLabel="Published"
             secondaryColor="#10B981"
@@ -311,7 +311,7 @@ export default function AdminDashboard() {
             data={analytics.revenueSeries || []}
             valueKey="revenue"
             labelKey="label"
-            color="#A855F7"
+            color="#F3C97A"
             fillArea
             valuePrefix="₹"
             emptyMessage="No verified revenue transactions in this range."
@@ -348,7 +348,7 @@ export default function AdminDashboard() {
             data={analytics.subscriptionGrowth || []}
             primaryKey="newSubscriptions"
             primaryLabel="Subscriptions"
-            primaryColor="#C084FC"
+            primaryColor="#D8A24A"
             emptyMessage="No paid subscription activations in this range."
           />
         </section>

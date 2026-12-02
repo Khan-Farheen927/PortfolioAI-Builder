@@ -970,7 +970,7 @@ export default function Dashboard() {
             data={timelineChartData}
             valueKey="views"
             labelKey="label"
-            color="#9333EA"
+            color="#E8B45A"
             fillArea
             emptyMessage="No public portfolio views recorded yet — publish a portfolio and share its link to see visitor activity."
           />

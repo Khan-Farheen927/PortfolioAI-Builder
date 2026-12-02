@@ -21,7 +21,7 @@ export function InteractiveLineAreaChart({
   data = [],
   valueKey = 'count',
   labelKey = 'label',
-  color = '#9333EA',
+  color = '#E8B45A',
   fillArea = false,
   valuePrefix = '',
   valueSuffix = '',
@@ -178,7 +178,7 @@ export function InteractiveBarChart({
   data = [],
   primaryKey = 'created',
   primaryLabel = 'Created',
-  primaryColor = '#9333EA',
+  primaryColor = '#E8B45A',
   secondaryKey = '',
   secondaryLabel = '',
   secondaryColor = '#10B981',
@@ -352,7 +352,7 @@ export function PlanDonutChart({ free = 0, premium = 0 }) {
               cy="78"
               r={radius}
               fill="none"
-              stroke="#9333EA"
+              stroke="#E8B45A"
               strokeWidth="18"
               strokeDasharray={`${premiumDash} ${circumference}`}
               strokeLinecap="round"
@@ -367,7 +367,7 @@ export function PlanDonutChart({ free = 0, premium = 0 }) {
 
       <div className="space-y-3 text-xs">
         <div className="flex items-center gap-2.5">
-          <span className="h-3 w-3 rounded-sm bg-[#9333EA]" />
+          <span className="h-3 w-3 rounded-sm bg-[#E8B45A]" />
           <div>
             <p className="font-semibold text-ink">
               Premium Plan · {premium} ({premPct}%)

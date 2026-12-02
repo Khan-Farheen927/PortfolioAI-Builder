@@ -174,7 +174,7 @@ const renderFormattedText = (text = '') => {
             return (
               <code
                 key={pIdx}
-                className="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-accent-hover"
+                className="rounded bg-surfaceRaised px-1 py-0.5 font-mono text-[11px] text-accent-hover"
               >
                 {part.slice(1, -1)}
               </code>
@@ -601,7 +601,7 @@ export function GlobalAlexaAssistant() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 rounded-full border border-accent/40 bg-surface px-4 py-2.5 text-[13px] font-semibold text-ink shadow-card transition-all hover:border-accent hover:bg-elevated"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 rounded-full border border-accent-line bg-surface px-4 py-2.5 text-[13px] font-semibold text-ink shadow-card transition-all hover:border-accent hover:bg-surfaceRaised"
           aria-label="Open Alexa Personal AI Assistant"
         >
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent text-accent-contrast">
@@ -650,7 +650,7 @@ export function GlobalAlexaAssistant() {
                   onClick={clearHistory}
                   title="Clear conversation history"
                   aria-label="Clear conversation history"
-                  className="rounded-md p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink"
+                  className="rounded-md p-1.5 text-muted transition-colors hover:bg-surfaceRaised hover:text-ink"
                 >
                   <Trash2 size={14} />
                 </button>
@@ -659,7 +659,7 @@ export function GlobalAlexaAssistant() {
                   onClick={() => setIsOpen(false)}
                   title="Close Alexa"
                   aria-label="Close Alexa"
-                  className="rounded-md p-1.5 text-muted transition-colors hover:bg-elevated hover:text-ink"
+                  className="rounded-md p-1.5 text-muted transition-colors hover:bg-surfaceRaised hover:text-ink"
                 >
                   <X size={16} />
                 </button>
